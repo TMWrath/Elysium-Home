@@ -7039,6 +7039,16 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(4), dp(10), dp(12))
             }, LinearLayout.LayoutParams(-1, -2))
 
+            list.addView(settingsRow("Check for updates", "GitHub releases and update notifications") {
+                val local = Intent(this, UpdateActivity::class.java).putExtra("project", packageName)
+                if (checkSelfPermission(android.Manifest.permission.INTERNET) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    startActivity(local)
+                } else {
+                    val companion = Intent().setClassName("com.tmwrath.tmw", "com.tmwrath.tmw.UpdateActivity")
+                        .putExtra("project", packageName)
+                    runCatching { startActivity(companion) }.onFailure { startActivity(local) }
+                }
+            })
             addSettingsSection(list, "Credits & licenses")
             list.addView(TextView(this).apply {
                 text = AboutContent.creditsIntroduction
