@@ -30,6 +30,29 @@ Elysium lets you keep up to **five personal Spaces**. Each saves its own home sc
 
 Press and hold a Space to rename or delete it. The built-in **Demo Showcase** is separate from your five personal Spaces.
 
+## Folders and subfolders
+
+A folder can hold **both apps and other folders**. Keep the apps you reach for most at the top, then group the rest by what you use them for. For example, a single **Travel** folder could look like this:
+
+```text
+Travel
+├── Maps
+├── Flights
+│   ├── Delta
+│   └── United
+└── Getting around
+    ├── Lyft
+    └── Uber
+```
+
+Open **Travel** to launch Maps right away. When it’s time to check in, open **Travel → Flights** to see just your airline apps. Only **Travel** needs a spot in the main app drawer.
+
+### How to nest folders
+
+1. In **Folders**, tap **+ New folder** and name it **Flights**. Open **Items**, choose your airline apps under **Select items**, then tap **Create Folder**. Repeat for **Getting around** with your ride apps.
+2. Create **Travel**. Under **Items → Select items**, choose **Maps** alongside the **Flights** and **Getting around** folders, then tap **Create Folder**.
+3. To organize an existing folder, open it in **Folders**, update its **Items**, and tap **Save Changes**. You can add a whole folder without selecting its apps again.
+
 ## Sideblade
 
 Open another app without going back to your home screen. For example, while reading a recipe in your browser, swipe in from the edge, search for **Clock**, and open it to set a timer. If you just want to check a folder, tap outside the drawer to return to the recipe.
