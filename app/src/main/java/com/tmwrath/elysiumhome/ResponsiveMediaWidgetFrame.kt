@@ -4,8 +4,12 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 
-/** Full-container media panel; child measurement reflows at every resize, without letterboxing. */
-class ResponsiveMediaWidgetFrame(context: Context) : ViewGroup(context) {
+/** Reflow interactive panels to the entire cell; scale only below their usable minimum. */
+class ResponsiveMediaWidgetFrame(
+    context: Context,
+    private val minimumPanelWidthDp: Int = 280,
+    private val minimumPanelHeightDp: Int = 160
+) : ViewGroup(context) {
     private var contentScale = 1f
     fun setContent(view: View) { addView(view, LayoutParams(-1, -1)) }
 
@@ -15,7 +19,7 @@ class ResponsiveMediaWidgetFrame(context: Context) : ViewGroup(context) {
         setMeasuredDimension(width, height)
         val density = resources.displayMetrics.density
         val bounds = WidgetResponsiveSizingPolicy.fillBounds(width, height,
-            (280 * density).toInt(), (160 * density).toInt())
+            (minimumPanelWidthDp * density).toInt(), (minimumPanelHeightDp * density).toInt())
         contentScale = bounds.scale
         getChildAt(0)?.measure(MeasureSpec.makeMeasureSpec(bounds.width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(bounds.height, MeasureSpec.EXACTLY))

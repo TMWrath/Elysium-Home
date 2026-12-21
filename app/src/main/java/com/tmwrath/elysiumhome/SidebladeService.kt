@@ -146,12 +146,19 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
         systemDialogReceiverRegistered = false
     }
 
-    private val refreshIconPalette = Runnable { loadApps() }
+    private val refreshIconPalette = Runnable {
+        ThemedAppIcons.colors(prefs)?.let { palette ->
+            apps.forEach { ThemedAppIcons.retint(it.icon, palette) }
+        }
+        if (!draggingHandle) refreshHandle()
+        if (drawerView != null) rebuildDrawer()
+    }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        if ((key == "theme_accent" || key == "theme_surface") && ThemedAppIcons.enabled(prefs)) {
+        if (key == "theme_accent" || key == "theme_surface") {
             mainHandler.removeCallbacks(refreshIconPalette)
             mainHandler.post(refreshIconPalette)
+            return
         }
         if (key == "active_workspace_id") {
             folderStack.clear()
@@ -194,8 +201,7 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
         // which write both — plus the global default folder style and its legacy glyph key): retint
         // the handle and rebuild an open drawer so surfaces, accents, and folder icons pick up the
         // new theme immediately instead of keeping colors captured at build time.
-        if (key != null && (key == "theme_accent" || key == "theme_surface" ||
-                key == "default_folder_style" || key == "folder_icon_style")) {
+        if (key == "default_folder_style" || key == "folder_icon_style") {
             if (draggingHandle) return
             mainHandler.post {
                 refreshHandle()
@@ -1248,6 +1254,9 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
                 mainHandler.post {
                     if (generation != appIconLoadGeneration) return@post
                     apps.clear()
+                    ThemedAppIcons.colors(prefs)?.takeIf { it != colors }?.let { latest ->
+                        rendered.forEach { ThemedAppIcons.retint(it.icon, latest) }
+                    }
                     apps.addAll(rendered)
                     rebuildAppIndex()
                     if (drawerView != null) rebuildDrawer()

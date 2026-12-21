@@ -13,7 +13,11 @@ class MediaWidgetTintSourceTest {
         assertTrue(source.contains("MediaWidgetTintPolicy.resolveTint("))
         assertTrue(source.contains("MediaWidgetTintPolicy.sourceFromPref(prefs.getString(MediaWidgetTintPolicy.PREF_KEY"))
         // The card background keeps the exact existing alpha/lightness; only the tint source moves.
-        assertTrue(source.contains("background = roundPanel(mediaSurfaceColor(190, 0.04f), 18)"))
+        assertTrue(source.contains("MediaWidgetTintPolicy.resolveTint(source, simpleMediaAlbumArtTint, surfaceTint())"))
+        assertTrue(source.contains("tintedSurfaceColor(tint, 190, MediaWidgetTintPolicy.panelLightness(source, simpleMediaAlbumArtTint))"))
+        assertTrue(source.contains("mediaBindings.publish(MediaPaint(panel,"))
+        assertTrue(source.contains("bindWhileAttached(mediaBindings) { state ->"))
+        assertTrue(source.contains("background = roundPanel(state.panel, 18)"))
     }
 
     @Test

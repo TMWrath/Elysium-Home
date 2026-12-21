@@ -158,31 +158,50 @@ class MainActivity : Activity() {
             mainHandler.removeCallbacks(sidebladeSettingsRefresh)
             mainHandler.postDelayed(sidebladeSettingsRefresh, 120)
         }
-        if (key == "theme_accent" || key == "theme_surface") {
-            mainHandler.removeCallbacks(themeDockRefresh)
-            mainHandler.post(themeDockRefresh)
-            // Wallpaper color match rewrites these keys when artwork changes; the transparent
-            // navigation bar's icon appearance follows the same update.
-            mainHandler.post { applyNavigationBarTransparency() }
+        if (key == "theme_accent" || key == "theme_surface" || key == MediaWidgetTintPolicy.PREF_KEY || key == null) {
+            mainHandler.removeCallbacks(refreshPalette)
+            mainHandler.post(refreshPalette)
         }
     }
-    private val themeDockRefresh = Runnable {
-        if (ThemedAppIcons.enabled(prefs)) loadApps()
-        if (launcherHasForeground) {
-            if (simpleModeEnabled() && currentSettingsTitle.isEmpty()) {
-                val accent = accentColor()
-                val surface = surfaceTint()
-                if (simpleRenderedAccent != accent || simpleRenderedSurface != surface) {
-                    buildSimpleHomeUi()
-                }
-                return@Runnable
+
+    private val paletteBindings = LiveBindings<Pair<Int, Int>>()
+    private var renderedPalette: Pair<Int, Int>? = null
+    private val refreshPalette = Runnable {
+        if (isDestroyed || isFinishing) return@Runnable
+        val palette = accentColor() to surfaceTint()
+        applySimpleMediaTint()
+        if (renderedPalette == palette) return@Runnable
+        renderedPalette = palette
+        folderDrawableCache.clear()
+        ThemedAppIcons.colors(prefs)?.let { colors ->
+            allApps.forEach { ThemedAppIcons.retint(it.icon, colors) }
+        }
+        paletteBindings.publish(palette)
+        if (inDrawer && ::adapter.isInitialized) adapter.notifyDataSetChanged()
+        simpleAdapter?.notifyDataSetChanged()
+        if (launcherHasForeground) applyNavigationBarTransparency()
+    }
+
+    private fun <T : Any> View.bindWhileAttached(bindings: LiveBindings<T>, paint: (T) -> Unit) {
+        val binding = bindings.binding(paint)
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = binding.attach()
+            override fun onViewDetachedFromWindow(v: View) = binding.detach()
+        })
+        if (isAttachedToWindow) binding.attach()
+    }
+
+    // Paint before measurement, then only when the palette really changes. No hierarchy replacement.
+    private fun View.onPalette(paint: () -> Unit) {
+        paint()
+        var seen = renderedPalette
+        bindWhileAttached(paletteBindings) { value ->
+            if (seen != value) {
+                seen = value
+                paint()
             }
-            dockSurfaceView?.background = roundPanel(C_PANEL_SOFT, 24)
-            dockSurfaceView?.invalidate()
-            rebuildFavorites()
         }
     }
-    private var dockSurfaceView: View? = null
     private val allApps = mutableListOf<AppEntry>()
 
     // O(1) component-key lookup over [allApps], rebuilt whenever allApps is repopulated. The old
@@ -289,19 +308,12 @@ class MainActivity : Activity() {
     private var simpleMediaDurationMs = 0L
     private var simpleMediaScrubbing = false
     private var simpleMediaRefreshRunnable: Runnable? = null
-    // Media widget card tint state: the outer card view, the latest album-art color (null when
-    // absent/unreadable → wallpaper fallback), and the tint actually rendered to skip no-op redraws.
-    private var simpleMediaCard: View? = null
     private var simpleMediaAlbumArtTint: Int? = null
     private var simpleMediaAlbumArtBitmap: Bitmap? = null
-    private var simpleMediaArtBackground: ImageView? = null
-    private var simpleMediaRenderedTint: Int? = null
-    private var simpleMediaRenderedArtBitmap: Bitmap? = null
-    private var simpleMediaRenderedSource: String? = null
+    private data class MediaPaint(val panel: Int, val source: String, val art: Bitmap?, val stroke: Int)
+    private val mediaBindings = LiveBindings<MediaPaint>()
     private var simpleSearchRunnable: Runnable? = null
     private var simpleListView: ListView? = null
-    private var simpleRenderedAccent: Int? = null
-    private var simpleRenderedSurface: Int? = null
     private var simpleRailAlphabetical = false
     // Delayed one-shots owned through slots: replacing always removes the queued predecessor, so
     // a Simple rebuild can never orphan a runnable by overwriting its field.
@@ -557,9 +569,8 @@ class MainActivity : Activity() {
 
         syncSidebladeService()
         // Theme changes can be committed while Android's wallpaper preview has this Activity paused.
-        // Refresh the existing dock surface unconditionally when Home regains the foreground.
-        mainHandler.removeCallbacks(themeDockRefresh)
-        mainHandler.post(themeDockRefresh)
+        mainHandler.removeCallbacks(refreshPalette)
+        mainHandler.post(refreshPalette)
         applyPendingFavoritesReorder()
         verifyPendingSpecialWallpaperTarget()
         refreshDefaultHomeBanner()
@@ -606,7 +617,7 @@ class MainActivity : Activity() {
             textSize = 13f
             gravity = android.view.Gravity.CENTER
             setPadding(dp(16), dp(10), dp(16), dp(10))
-            background = roundPanel(surfaceColor(255, 0.14f), 16)
+            onPalette { background = roundPanel(surfaceColor(255, 0.14f), 16) }
             setOnClickListener { activateElysiumLiveWallpaper() }
         }
         // addContentView layers the chip above the page content that setLauncherContent
@@ -671,7 +682,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         prefs.unregisterOnSharedPreferenceChangeListener(sidebladePreferenceListener)
         mainHandler.removeCallbacks(sidebladeSettingsRefresh)
-        mainHandler.removeCallbacks(themeDockRefresh)
+        mainHandler.removeCallbacks(refreshPalette)
         teardownSimpleUi()
         runCatching { unregisterReceiver(packageChangeReceiver) }
         super.onDestroy()
@@ -927,7 +938,7 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(18))
-            background = roundPanel(C_PANEL, DialogVisualContract.CORNER_RADIUS_DP)
+            onPalette { background = roundPanel(C_PANEL, DialogVisualContract.CORNER_RADIUS_DP) }
 
             addView(TextView(this@MainActivity).apply {
                 text = "E.373 needs both screens"
@@ -949,7 +960,7 @@ class MainActivity : Activity() {
                 setPadding(dp(2), 0, dp(2), dp(14))
             }
             val check = android.widget.CheckBox(this@MainActivity).apply {
-                buttonTintList = android.content.res.ColorStateList.valueOf(C_GOLD)
+                onPalette { buttonTintList = android.content.res.ColorStateList.valueOf(C_GOLD) }
                 setOnCheckedChangeListener { _, checked -> suppressReminder = checked }
             }
             reminderRow.addView(check, LinearLayout.LayoutParams(dp(42), dp(42)))
@@ -969,7 +980,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setTextColor(C_TEXT)
                 textSize = 15f
-                background = roundPanel(C_PANEL_SOFT, 12)
+                onPalette { background = roundPanel(C_PANEL_SOFT, 12) }
                 setOnClickListener {
                     if (suppressReminder) prefs.edit().putBoolean("wallpaper_special_target_reminder_suppressed", true).apply()
                     dialog.dismiss()
@@ -980,7 +991,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setTextColor(C_TEXT)
                 textSize = 15f
-                background = roundPanel(C_PANEL_SOFT, DialogVisualContract.BUTTON_RADIUS_DP)
+                onPalette { background = roundPanel(C_PANEL_SOFT, DialogVisualContract.BUTTON_RADIUS_DP) }
                 setOnClickListener {
                     if (suppressReminder) prefs.edit().putBoolean("wallpaper_special_target_reminder_suppressed", true).apply()
                     dialog.dismiss()
@@ -1069,12 +1080,11 @@ class MainActivity : Activity() {
         }
         val dockColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(C_PANEL_SOFT, 24)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 24) }
             clipChildren = false
             addView(favoritesRow, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(indicatorRow, LinearLayout.LayoutParams(-1, dp(16)))
         }
-        dockSurfaceView = dockColumn
         installDockPageSwipe(dockColumn)
 
         root.addView(Space(this), LinearLayout.LayoutParams(-1, 0, 1f))
@@ -1163,8 +1173,8 @@ class MainActivity : Activity() {
                 text = "▦"
                 textSize = 13f
                 gravity = Gravity.CENTER
-                setTextColor(accentColor())
-                background = roundPanel(surfaceColor(150, 0.07f), 12)
+                onPalette { setTextColor(accentColor()) }
+                onPalette { background = roundPanel(surfaceColor(150, 0.07f), 12) }
                 setOnClickListener { openWidgetSidebar() }
             }, FrameLayout.LayoutParams(dp(24), dp(110)).apply {
                 gravity = (if (widgetSidebarSide() == "left") Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
@@ -1206,8 +1216,6 @@ class MainActivity : Activity() {
      */
     private fun buildSimpleHomeUi() {
         teardownSimpleUi()
-        simpleRenderedAccent = accentColor()
-        simpleRenderedSurface = surfaceTint()
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(30), dp(24), dp(12))
@@ -1319,10 +1327,10 @@ class MainActivity : Activity() {
         search = EditText(this).apply {
             hint = "Search apps"
             setTextColor(C_TEXT)
-            setHintTextColor(C_GOLD)
+            onPalette { setHintTextColor(C_GOLD) }
             textSize = 16f
             singleLine()
-            background = roundPanel(surfaceColor(190, 0.04f), 18)
+            onPalette { background = roundPanel(surfaceColor(190, 0.04f), 18) }
             setPadding(dp(14), 0, dp(14), 0)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -1457,6 +1465,7 @@ class MainActivity : Activity() {
                     scheduleSimpleDefaultOrdering()
                 }
             )
+        simpleAlphabetRail.onPalette { simpleAlphabetRail.invalidate() }
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
                 if (simpleAlphabetRailActive) return
@@ -1480,7 +1489,7 @@ class MainActivity : Activity() {
             ) = Unit
         })
         val simpleListArea = FrameLayout(this).apply {
-            background = roundPanel(surfaceColor(190, 0.04f), 18)
+            onPalette { background = roundPanel(surfaceColor(190, 0.04f), 18) }
             // GradientDrawable supplies the same rounded outline as the visible panel. Clip every
             // child—including folder icons and the alphabet rail—to that exact silhouette.
             clipToOutline = true
@@ -1512,8 +1521,8 @@ class MainActivity : Activity() {
                 text = "▦"
                 textSize = 13f
                 gravity = Gravity.CENTER
-                setTextColor(accentColor())
-                background = roundPanel(surfaceColor(150, 0.07f), 12)
+                onPalette { setTextColor(accentColor()) }
+                onPalette { background = roundPanel(surfaceColor(150, 0.07f), 12) }
                 contentDescription = "Open widget sidebar"
                 setOnClickListener {
                     performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
@@ -1794,7 +1803,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(dp(14), dp(10), dp(14), dp(10))
-                background = roundPanel(surfaceColor(190, 0.04f), 18)
+                onPalette { background = roundPanel(surfaceColor(190, 0.04f), 18) }
                 addView(TextView(this@MainActivity).apply {
                     text = "Now playing"
                     textSize = 15f
@@ -1804,7 +1813,7 @@ class MainActivity : Activity() {
                 addView(TextView(this@MainActivity).apply {
                     text = "◀     ▶     ▶▶"
                     textSize = 18f
-                    setTextColor(C_GOLD)
+                    onPalette { setTextColor(C_GOLD) }
                     gravity = Gravity.CENTER
                     setPadding(0, dp(8), 0, 0)
                 })
@@ -1812,10 +1821,10 @@ class MainActivity : Activity() {
         }
         fun mediaButton(iconRes: Int, action: () -> Unit) = ImageButton(this).apply {
             setImageResource(iconRes)
-            setColorFilter(C_GOLD)
+            onPalette { setColorFilter(C_GOLD) }
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = roundPanel(surfaceColor(120, 0.04f), dp(26))
+            onPalette { background = roundPanel(surfaceColor(120, 0.04f), dp(26)) }
             setOnClickListener { action() }
         }
 
@@ -1854,9 +1863,12 @@ class MainActivity : Activity() {
         simpleMediaProgress = SeekBar(this).apply {
             max = 1000
             progress = 0
-            progressTintList = android.content.res.ColorStateList.valueOf(C_GOLD)
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(surfaceColor(120, 0.04f))
-            thumbTintList = android.content.res.ColorStateList.valueOf(C_GOLD)
+            onPalette {
+                val accent = android.content.res.ColorStateList.valueOf(C_GOLD)
+                progressTintList = accent
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(surfaceColor(120, 0.04f))
+                thumbTintList = accent
+            }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                     if (fromUser) {
@@ -1913,26 +1925,28 @@ class MainActivity : Activity() {
             addView(simpleMediaRemainingText, LinearLayout.LayoutParams(-1, dp(14)))
             addView(controls, LinearLayout.LayoutParams(-1, dp(52)))
         }
+        val artwork = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = MediaWidgetTintPolicy.albumArtBackgroundAlpha()
+            visibility = View.GONE
+        }
+        applySimpleMediaTint()
         return FrameLayout(this).apply {
-            // Same translucent panel as before — mediaSurfaceColor only swaps the tint source.
-            background = roundPanel(mediaSurfaceColor(190, 0.04f), 18)
             clipToOutline = true
             setOnClickListener { launchSimpleMediaSourceApp() }
             setOnTouchListener(mediaCardTouchListener())
-            addView(ImageView(this@MainActivity).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                alpha = MediaWidgetTintPolicy.albumArtBackgroundAlpha()
-                visibility = View.GONE
-                simpleMediaArtBackground = this
-            }, FrameLayout.LayoutParams(-1, -1))
+            addView(artwork, FrameLayout.LayoutParams(-1, -1))
             addView(mediaContent, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             ))
-        }.also {
-            simpleMediaCard = it
-            simpleMediaRenderedTint = mediaWidgetTint()
+            bindWhileAttached(mediaBindings) { state ->
+                background = roundPanel(state.panel, 18)
+                val show = MediaWidgetTintPolicy.showsAlbumArtBackground(state.source, state.art != null)
+                artwork.setImageBitmap(if (show) state.art else null)
+                artwork.visibility = if (show) View.VISIBLE else View.GONE
+            }
         }
     }
 
@@ -2193,8 +2207,6 @@ class MainActivity : Activity() {
         simpleClockText = null
         simpleDateText = null
         simpleTopCarousel = null
-        simpleMediaCard = null
-        simpleMediaRenderedTint = null
         simpleListView = null
         simpleAdapter = null
     }
@@ -2209,7 +2221,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(28), dp(14), dp(12))
             // Keep drawer chrome readable over bright or high-contrast wallpaper, matching the
             // edge-to-edge glass backing used by Settings rather than leaving labels unprotected.
-            setBackgroundColor(surfaceColor(205, 0.05f))
+            onPalette { setBackgroundColor(surfaceColor(205, 0.05f)) }
         }
 
         val drawerHeader = LinearLayout(this).apply {
@@ -2219,7 +2231,7 @@ class MainActivity : Activity() {
         val currentFolder = folderId?.let { loadFolders().firstOrNull { folder -> folder.id == it } }
         val title = TextView(this).apply {
             text = currentFolder?.name ?: "Apps"
-            setTextColor(C_GOLD)
+            onPalette { setTextColor(C_GOLD) }
             textSize = 28f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         }
@@ -2231,10 +2243,10 @@ class MainActivity : Activity() {
         search = EditText(this).apply {
             hint = "Search apps"
             setTextColor(C_TEXT)
-            setHintTextColor(C_GOLD)
+            onPalette { setHintTextColor(C_GOLD) }
             textSize = 16f
             singleLine()
-            background = roundPanel(surfaceColor(190, 0.04f), 18)
+            onPalette { background = roundPanel(surfaceColor(190, 0.04f), 18) }
             setPadding(dp(14), 0, dp(14), 0)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -2251,7 +2263,7 @@ class MainActivity : Activity() {
 
         status = TextView(this).apply {
             text = "${allApps.size} apps · long-press to pin"
-            setTextColor(C_GOLD)
+            onPalette { setTextColor(C_GOLD) }
             textSize = 12.5f
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(4))
@@ -2315,6 +2327,7 @@ class MainActivity : Activity() {
                     scheduleDrawerDefaultOrdering()
                 }
             )
+        drawerAlphabetRail.onPalette { drawerAlphabetRail.invalidate() }
         drawerAlphabetRail.alpha = 0f
         drawerAlphabetRail.visibility = View.INVISIBLE
         var updateDrawerOverflowRunnable: Runnable? = null
@@ -2432,11 +2445,11 @@ class MainActivity : Activity() {
                 list.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = roundPanel(C_PANEL_SOFT, 18)
+                    onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
                     setPadding(dp(14), dp(12), dp(14), dp(12))
                     addView(TextView(this@MainActivity).apply {
                         text = "Not your default launcher"
-                        setTextColor(accentColor())
+                        onPalette { setTextColor(accentColor()) }
                         textSize = 16f
                     }, LinearLayout.LayoutParams(-1, -2))
                     addView(TextView(this@MainActivity).apply {
@@ -2606,10 +2619,10 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(20), dp(22), dp(18))
-            background = roundPanel(C_PANEL, DialogVisualContract.CORNER_RADIUS_DP)
+            onPalette { background = roundPanel(C_PANEL, DialogVisualContract.CORNER_RADIUS_DP) }
             addView(TextView(this@MainActivity).apply {
                 text = "Protected showcase"
-                setTextColor(C_GOLD)
+                onPalette { setTextColor(C_GOLD) }
                 textSize = 21f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             })
@@ -2717,7 +2730,7 @@ class MainActivity : Activity() {
             // --- Live preview at top ---
             val previewWrapper = FrameLayout(this).apply {
                 layoutParams = LinearLayout.LayoutParams(-1, dp(130)).apply { setMargins(0, 0, 0, dp(6)) }
-                background = roundPanel(C_PANEL_SOFT, 18)
+                onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
                 setPadding(dp(8), dp(8), dp(8), dp(8))
             }
             fun updatePreview() {
@@ -2842,11 +2855,11 @@ class MainActivity : Activity() {
             repeat(dockPageCount()) { page ->
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = roundPanel(surfaceColor(185, 0.06f), 22)
+                    onPalette { background = roundPanel(surfaceColor(185, 0.06f), 22) }
                     setPadding(dp(10), dp(10), dp(10), dp(10))
                     addView(TextView(this@MainActivity).apply {
                         text = "Dock page ${page + 1}"
-                        setTextColor(C_GOLD)
+                        onPalette { setTextColor(C_GOLD) }
                         textSize = 13f
                         typeface = Typeface.DEFAULT_BOLD
                         setPadding(dp(4), 0, dp(4), dp(7))
@@ -2949,13 +2962,13 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(12))
-            background = roundPanel(C_PANEL, 24)
+            onPalette { background = roundPanel(C_PANEL, 24) }
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(TextView(this@MainActivity).apply {
                     text = "Choose dock item"
-                    setTextColor(C_GOLD)
+                    onPalette { setTextColor(C_GOLD) }
                     textSize = 21f
                     typeface = Typeface.DEFAULT_BOLD
                 }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -2975,7 +2988,7 @@ class MainActivity : Activity() {
                 setTextColor(C_TEXT)
                 setHintTextColor(C_DIM)
                 singleLine()
-                background = roundPanel(C_PANEL_SOFT, 18)
+                onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
                 setPadding(dp(14), 0, dp(14), 0)
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -3108,7 +3121,7 @@ class MainActivity : Activity() {
         val apps = allApps.associateBy { it.component.flattenToString() }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(surfaceColor(185, 0.06f), 22)
+            onPalette { background = roundPanel(surfaceColor(185, 0.06f), 22) }
             setPadding(dp(10), dp(8), dp(10), dp(10))
 
             addView(LinearLayout(this@MainActivity).apply {
@@ -3132,7 +3145,7 @@ class MainActivity : Activity() {
                     text = "Page ${page + 1} of $pages  ·  ${keys.size}/${dockCapacity()} filled"
                     textSize = 13f
                     gravity = Gravity.CENTER
-                    setTextColor(C_GOLD)
+                    onPalette { setTextColor(C_GOLD) }
                     typeface = Typeface.DEFAULT_BOLD
                 }, LinearLayout.LayoutParams(0, dp(42), 1f))
                 addView(navigationButton("›", 1), LinearLayout.LayoutParams(dp(48), dp(42)))
@@ -3223,7 +3236,7 @@ class MainActivity : Activity() {
 
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(surfaceColor(185, 0.06f), 22)
+            onPalette { background = roundPanel(surfaceColor(185, 0.06f), 22) }
             setPadding(dp(10), dp(10), dp(10), dp(10))
 
             addView(TextView(this@MainActivity).apply {
@@ -3237,7 +3250,7 @@ class MainActivity : Activity() {
             repeat(pages) { page ->
                 addView(TextView(this@MainActivity).apply {
                     text = "Dock page ${page + 1}${if (pages > 1) " of $pages" else ""}"
-                    setTextColor(C_GOLD)
+                    onPalette { setTextColor(C_GOLD) }
                     textSize = 12f
                     typeface = Typeface.DEFAULT_BOLD
                     setPadding(dp(4), if (page == 0) 0 else dp(8), dp(4), dp(4))
@@ -3247,7 +3260,7 @@ class MainActivity : Activity() {
                     isHorizontalScrollBarEnabled = false
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
-                        background = roundPanel(C_PANEL_SOFT, 20)
+                        onPalette { background = roundPanel(C_PANEL_SOFT, 20) }
                         setPadding(dp(6), dp(6), dp(6), dp(6))
                         repeat(perPage) { slot ->
                             val index = page * perPage + slot
@@ -3271,7 +3284,7 @@ class MainActivity : Activity() {
     ): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        background = roundPanel(if (key == null) surfaceColor(95, 0.09f) else surfaceColor(210, 0.11f), 16)
+        onPalette { background = roundPanel(if (key == null) surfaceColor(95, 0.09f) else surfaceColor(210, 0.11f), 16) }
         setPadding(dp(4), dp(5), dp(4), dp(4))
 
         val label: String
@@ -3778,13 +3791,13 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = roundPanel(C_PANEL, 24)
+            onPalette { background = roundPanel(C_PANEL, 24) }
             addView(TextView(this@MainActivity).apply {
                 text = title; setTextColor(C_TEXT); textSize = 20f; setTypeface(typeface, Typeface.BOLD); setPadding(dp(4), 0, dp(4), dp(10))
             })
             addView(EditText(this@MainActivity).apply {
                 hint = "Search apps"; setTextColor(C_TEXT); setHintTextColor(C_DIM); singleLine()
-                background = roundPanel(C_PANEL_SOFT, 18); setPadding(dp(14), 0, dp(14), 0)
+                onPalette { background = roundPanel(C_PANEL_SOFT, 18); setPadding(dp(14), 0, dp(14), 0) }
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { query = s?.toString().orEmpty(); refresh() }
@@ -3864,7 +3877,7 @@ class MainActivity : Activity() {
                 hiddenApps.forEach { app -> list.addView(hiddenAppRow(app, isHidden = true)) }
             }
             list.addView(View(this).apply {
-                setBackgroundColor(accentColor())
+                onPalette { setBackgroundColor(accentColor()) }
             }, LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(dp(8), dp(12), dp(8), dp(4)) })
             addSettingsSection(list, "All apps")
             visibleApps.forEach { app -> list.addView(hiddenAppRow(app, isHidden = false)) }
@@ -3877,9 +3890,9 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(10), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         addView(ImageView(this@MainActivity).apply {
-            setImageDrawable(app.icon)
+            setImageDrawable(app.icon); bindWhileAttached(paletteBindings) { invalidate() }
         }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { setMargins(0, 0, dp(10), 0) })
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         textBox.addView(TextView(this@MainActivity).apply {
@@ -3897,7 +3910,7 @@ class MainActivity : Activity() {
         addView(textBox, LinearLayout.LayoutParams(0, -2, 1f))
         val toggle = CheckBox(this@MainActivity).apply {
             isChecked = isHidden
-            buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            onPalette { buttonTintList = android.content.res.ColorStateList.valueOf(accentColor()) }
             setOnCheckedChangeListener { _, checked -> setAppHidden(app, checked) }
         }
         addView(toggle, LinearLayout.LayoutParams(dp(54), dp(48)))
@@ -4179,7 +4192,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(10), dp(8), dp(4), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         val icon = ImageView(this@MainActivity).apply {
             setImageDrawable(folderIconDrawable(folder))
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -4214,7 +4227,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         setPadding(dp(10), dp(12), dp(10), dp(10))
-        background = roundPanel(C_PANEL_SOFT, 18)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
 
         addView(ImageView(this@MainActivity).apply {
             setImageDrawable(folderIconDrawable(folder))
@@ -4480,7 +4493,7 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(34), dp(18), dp(18))
             // Match the shared settings surface: one borderless backing scrim across the full
             // viewport. Cards belong to individual controls, not around the physical screen.
-            setBackgroundColor(surfaceColor(205, 0.05f))
+            onPalette { setBackgroundColor(surfaceColor(205, 0.05f)) }
         }
 
         val nameInput = EditText(this).apply {
@@ -4728,7 +4741,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(8), dp(6), dp(8))
-            background = roundPanel(C_PANEL_SOFT, 16)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
             addView(TextView(this@MainActivity).apply {
                 text = label
                 setTextColor(C_TEXT)
@@ -4921,7 +4934,7 @@ class MainActivity : Activity() {
                     }, LinearLayout.LayoutParams(-1, dp(34)))
                     addView(TextView(this@MainActivity).apply {
                         id = generatedSubtitleViewId
-                        setTextColor(C_GOLD)
+                        onPalette { setTextColor(C_GOLD) }
                         textSize = 9f
                         gravity = Gravity.CENTER
                     }, LinearLayout.LayoutParams(-1, dp(16)))
@@ -5004,7 +5017,7 @@ class MainActivity : Activity() {
                 setTextColor(C_TEXT)
                 setHintTextColor(C_DIM)
                 singleLine()
-                background = roundPanel(C_PANEL_SOFT, 18)
+                onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
                 setPadding(dp(14), 0, dp(14), 0)
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -5142,7 +5155,7 @@ class MainActivity : Activity() {
         val dialog = Dialog(this)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(C_PANEL, 22)
+            onPalette { background = roundPanel(C_PANEL, 22) }
             setPadding(dp(18), dp(18), dp(18), dp(18))
         }
         container.addView(TextView(this).apply {
@@ -5353,7 +5366,7 @@ class MainActivity : Activity() {
     private fun studioSliderRow(title: String, value: Int, min: Int, max: Int, suffix: String, onChange: (Int) -> Unit): View {
         val wrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(C_PANEL_SOFT, 18)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
             setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(8)) }
         }
@@ -5365,9 +5378,11 @@ class MainActivity : Activity() {
         val seek = SeekBar(this).apply {
             this.max = (max - min).coerceAtLeast(1)
             progress = (value - min).coerceIn(0, this.max)
-            val tint = android.content.res.ColorStateList.valueOf(accentColor())
-            progressTintList = tint
-            thumbTintList = tint
+            onPalette {
+                val tint = android.content.res.ColorStateList.valueOf(accentColor())
+                progressTintList = tint
+                thumbTintList = tint
+            }
         }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -5387,7 +5402,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(10), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         alpha = if (disabled) 0.45f else 1f
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         textBox.addView(TextView(this@MainActivity).apply {
@@ -6211,6 +6226,9 @@ class MainActivity : Activity() {
                 }
                 cell.addView(ImageView(this).apply {
                     setImageDrawable(resolveAppIcon(entry, resolver, settings, colors))
+                    bindWhileAttached(paletteBindings) {
+                        ThemedAppIcons.colors(prefs)?.let { palette -> drawable?.let { ThemedAppIcons.retint(it, palette) } }
+                    }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }, LinearLayout.LayoutParams(dp(48), dp(48)))
                 cell.addView(TextView(this).apply {
@@ -6502,7 +6520,7 @@ class MainActivity : Activity() {
         val listColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val container = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            background = roundPanel(C_PANEL, 16)
+            onPalette { background = roundPanel(C_PANEL, 16) }
             setPadding(dp(6), dp(6), dp(6), dp(6))
             addView(listColumn, ViewGroup.LayoutParams(-1, -2))
         }
@@ -6513,7 +6531,7 @@ class MainActivity : Activity() {
                 setTextColor(C_TEXT)
                 textSize = 15f
                 setPadding(dp(14), dp(13), dp(14), dp(13))
-                background = roundPanel(C_PANEL_SOFT, 12)
+                onPalette { background = roundPanel(C_PANEL_SOFT, 12) }
                 isClickable = true
                 setOnClickListener {
                     performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
@@ -6582,7 +6600,7 @@ class MainActivity : Activity() {
         val dialog = Dialog(this)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(C_PANEL, 22)
+            onPalette { background = roundPanel(C_PANEL, 22) }
             setPadding(dp(18), dp(18), dp(18), dp(18))
         }
         container.addView(TextView(this).apply {
@@ -6598,7 +6616,7 @@ class MainActivity : Activity() {
                 setTextColor(C_TEXT)
                 textSize = 16f
                 setPadding(dp(14), dp(13), dp(14), dp(13))
-                background = roundPanel(C_PANEL_SOFT, 14)
+                onPalette { background = roundPanel(C_PANEL_SOFT, 14) }
                 isClickable = true
                 setOnClickListener {
                     performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
@@ -6631,7 +6649,7 @@ class MainActivity : Activity() {
             textSize = DialogVisualContract.BODY_SIZE_SP
             setSingleLine(true)
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = roundPanel(C_PANEL_SOFT, DialogVisualContract.BUTTON_RADIUS_DP)
+            onPalette { background = roundPanel(C_PANEL_SOFT, DialogVisualContract.BUTTON_RADIUS_DP) }
             if (initial.isNotEmpty()) selectAll()
         }
         showStyledDialog(
@@ -6658,7 +6676,7 @@ class MainActivity : Activity() {
         val dialog = Dialog(this)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(C_PANEL, DialogVisualContract.CORNER_RADIUS_DP)
+            onPalette { background = roundPanel(C_PANEL, DialogVisualContract.CORNER_RADIUS_DP) }
             setPadding(
                 dp(DialogVisualContract.HORIZONTAL_PADDING_DP),
                 dp(DialogVisualContract.TOP_PADDING_DP),
@@ -6692,7 +6710,7 @@ class MainActivity : Activity() {
             textSize = 15f
             gravity = Gravity.CENTER
             setPadding(dp(18), dp(12), dp(18), dp(12))
-            background = roundPanel(C_PANEL_SOFT, DialogVisualContract.BUTTON_RADIUS_DP)
+            onPalette { background = roundPanel(C_PANEL_SOFT, DialogVisualContract.BUTTON_RADIUS_DP) }
             setOnClickListener { dialog.dismiss(); action() }
         }
         buttons.addView(button("Cancel") {})
@@ -6723,7 +6741,7 @@ class MainActivity : Activity() {
         val dialog = Dialog(this)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(C_PANEL, DialogVisualContract.CORNER_RADIUS_DP)
+            onPalette { background = roundPanel(C_PANEL, DialogVisualContract.CORNER_RADIUS_DP) }
             setPadding(
                 dp(DialogVisualContract.HORIZONTAL_PADDING_DP),
                 dp(DialogVisualContract.TOP_PADDING_DP),
@@ -6749,7 +6767,7 @@ class MainActivity : Activity() {
             textSize = 15f
             gravity = Gravity.CENTER
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = roundPanel(C_PANEL_SOFT, DialogVisualContract.BUTTON_RADIUS_DP)
+            onPalette { background = roundPanel(C_PANEL_SOFT, DialogVisualContract.BUTTON_RADIUS_DP) }
             setOnClickListener { dialog.dismiss(); action() }
         }
         buttons.addView(button("Don't show again") {
@@ -6811,7 +6829,7 @@ class MainActivity : Activity() {
         }
         return HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            background = roundPanel(C_PANEL_SOFT, 18)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
             setPadding(dp(4), dp(6), dp(4), dp(6))
             addView(row)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(8)) }
@@ -6849,7 +6867,7 @@ class MainActivity : Activity() {
         }
         return HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            background = roundPanel(C_PANEL_SOFT, 18)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
             setPadding(dp(4), dp(4), dp(4), dp(4))
             addView(row)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(8)) }
@@ -7217,7 +7235,7 @@ class MainActivity : Activity() {
             // The page backing is a single edge-to-edge scrim, not a giant card. A roundPanel here
             // adds a stroke around the physical viewport; the list's own panel then ends at its
             // content height, making the lower settings area look uncovered.
-            setBackgroundColor(surfaceColor(205, 0.05f))
+            onPalette { setBackgroundColor(surfaceColor(205, 0.05f)) }
         }
 
         val header = LinearLayout(this).apply {
@@ -7227,7 +7245,7 @@ class MainActivity : Activity() {
         }
         val title = TextView(this).apply {
             text = titleText
-            setTextColor(C_GOLD)
+            onPalette { setTextColor(C_GOLD) }
             textSize = 30f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         }
@@ -7266,7 +7284,7 @@ class MainActivity : Activity() {
     private fun addSettingsSection(list: LinearLayout, title: String) {
         list.addView(TextView(this).apply {
             text = title
-            setTextColor(C_GOLD)
+            onPalette { setTextColor(C_GOLD) }
             textSize = 13f
             letterSpacing = 0.08f
             setPadding(dp(8), dp(14), dp(8), dp(6))
@@ -7638,7 +7656,7 @@ class MainActivity : Activity() {
     ) {
         val wrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(C_PANEL_SOFT, 18)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
             setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(8)) }
         }
@@ -7656,9 +7674,11 @@ class MainActivity : Activity() {
             this.max = (max - min) / step
             val current = prefs.getInt(key, defaultValue).coerceIn(min, max)
             progress = (current - min) / step
-            val accentTint = android.content.res.ColorStateList.valueOf(accentColor())
-            progressTintList = accentTint
-            thumbTintList = accentTint
+            onPalette {
+                val accentTint = android.content.res.ColorStateList.valueOf(accentColor())
+                progressTintList = accentTint
+                thumbTintList = accentTint
+            }
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(60, 255, 255, 255))
         }
         fun updateLabel(value: Int) {
@@ -7695,7 +7715,7 @@ class MainActivity : Activity() {
     ): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = roundPanel(C_PANEL_SOFT, 18)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
         setPadding(dp(14), dp(10), dp(6), dp(10))
         addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.VERTICAL
@@ -7714,7 +7734,7 @@ class MainActivity : Activity() {
         settingsAction?.let { action ->
             addView(ImageButton(this@MainActivity).apply {
                 setImageResource(android.R.drawable.ic_menu_manage)
-                setColorFilter(C_GOLD, PorterDuff.Mode.SRC_IN)
+                onPalette { setColorFilter(C_GOLD, PorterDuff.Mode.SRC_IN) }
                 contentDescription = "Open $title settings"
                 background = null
                 setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -7728,7 +7748,7 @@ class MainActivity : Activity() {
     private fun settingsRow(title: String, subtitle: String, action: () -> Unit): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
-        background = roundPanel(C_PANEL_SOFT, 18)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
         setPadding(dp(14), dp(12), dp(14), dp(12))
         addView(TextView(this@MainActivity).apply {
             text = title
@@ -7933,6 +7953,33 @@ class MainActivity : Activity() {
         popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         popup.elevation = dp(16).toFloat()
 
+        // Use the same layout for both passes so custom fonts and wrapped lines stay aligned.
+        class QuickMenuText(context: android.content.Context) : TextView(context) {
+            private val original = android.text.TextPaint()
+
+            override fun onDraw(canvas: Canvas) {
+                val lines = layout
+                if (lines != null && lines.lineCount > 0) {
+                    val checkpoint = canvas.save()
+                    original.set(paint)
+                    try {
+                        canvas.translate(compoundPaddingLeft.toFloat(), (baseline - lines.getLineBaseline(0)).toFloat())
+                        paint.clearShadowLayer()
+                        paint.color = Color.BLACK
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeJoin = Paint.Join.ROUND
+                        // The normal fill covers half of this stroke, leaving a 0.75dp edge.
+                        paint.strokeWidth = 1.5f * resources.displayMetrics.density
+                        lines.draw(canvas)
+                    } finally {
+                        paint.set(original)
+                        canvas.restoreToCount(checkpoint)
+                    }
+                }
+                super.onDraw(canvas)
+            }
+        }
+
         fun quickMenuRow(
             symbol: String,
             label: String,
@@ -7943,14 +7990,14 @@ class MainActivity : Activity() {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             minimumHeight = dp(64)
             setPadding(dp(10), dp(8), dp(8), dp(8))
-            addView(TextView(this@MainActivity).apply {
+            addView(QuickMenuText(this@MainActivity).apply {
                 text = symbol
                 textSize = 26f
                 gravity = Gravity.CENTER
-                setTextColor(C_GOLD)
+                onPalette { setTextColor(C_GOLD) }
                 setShadowLayer(2.2f, 0f, 1.5f, Color.BLACK)
             }, LinearLayout.LayoutParams(dp(40), dp(40)))
-            addView(TextView(this@MainActivity).apply {
+            addView(QuickMenuText(this@MainActivity).apply {
                 text = label
                 textSize = 19f
                 typeface = globalTypeface()
@@ -8095,37 +8142,13 @@ class MainActivity : Activity() {
     private fun mediaWidgetTintSource(): String =
         MediaWidgetTintPolicy.sourceFromPref(prefs.getString(MediaWidgetTintPolicy.PREF_KEY, null))
 
-    /** Media widget card tint hue: the user's chosen source, with wallpaper match as fallback. */
-    private fun mediaWidgetTint(): Int = MediaWidgetTintPolicy.resolveTint(
-        mediaWidgetTintSource(),
-        simpleMediaAlbumArtTint,
-        surfaceTint(),
-    )
-
-    /** Same dark low-saturation panel policy as [surfaceColor], but from the media widget tint. */
-    private fun mediaSurfaceColor(alpha: Int, lightness: Float): Int =
-        tintedSurfaceColor(
-            mediaWidgetTint(),
-            alpha,
-            if (lightness == 0.04f) MediaWidgetTintPolicy.panelLightness(mediaWidgetTintSource(), simpleMediaAlbumArtTint)
-            else lightness,
-        )
-
-    /** Retints the mounted media widget card in place; alpha and geometry never change. */
+    // Art may override the panel, never the transport controls or scrubber. A single snapshot
+    // feeds every mounted player (Simple, placed widget and sidebar), even with playback paused.
     private fun applySimpleMediaTint() {
-        val tint = mediaWidgetTint()
         val source = mediaWidgetTintSource()
-        val art = simpleMediaAlbumArtBitmap
-        if (simpleMediaRenderedTint == tint && simpleMediaRenderedSource == source && simpleMediaRenderedArtBitmap === art) return
-        simpleMediaRenderedTint = tint
-        simpleMediaRenderedSource = source
-        simpleMediaRenderedArtBitmap = art
-        simpleMediaCard?.background = roundPanel(mediaSurfaceColor(190, 0.04f), 18)
-        simpleMediaArtBackground?.apply {
-            val show = MediaWidgetTintPolicy.showsAlbumArtBackground(source, art != null)
-            setImageBitmap(if (show) art else null)
-            visibility = if (show) View.VISIBLE else View.GONE
-        }
+        val tint = MediaWidgetTintPolicy.resolveTint(source, simpleMediaAlbumArtTint, surfaceTint())
+        val panel = tintedSurfaceColor(tint, 190, MediaWidgetTintPolicy.panelLightness(source, simpleMediaAlbumArtTint))
+        mediaBindings.publish(MediaPaint(panel, source, simpleMediaAlbumArtBitmap, C_STROKE))
     }
 
     private fun folderIconStyle(): String = prefs.getString("folder_icon_style", "square") ?: "square"
@@ -8387,6 +8410,11 @@ class MainActivity : Activity() {
                 .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
             mainHandler.post {
                 if (!isDestroyed && !isFinishing) {
+                    // A wallpaper change may have landed while this scan was rendering.
+                    ThemedAppIcons.colors(prefs)?.takeIf { it != colors }?.let { latest ->
+                        entries.forEach { ThemedAppIcons.retint(it.icon, latest) }
+                    }
+                    folderDrawableCache.clear()
                     allApps.clear()
                     allApps.addAll(entries)
                     rebuildAppIndex()
@@ -8776,7 +8804,7 @@ class MainActivity : Activity() {
             row.addView(TextView(this).apply {
                 text = "●"
                 textSize = if (current) 8.5f else 6.5f
-                setTextColor(if (current) C_GOLD else C_DIM)
+                onPalette { setTextColor(if (current) C_GOLD else C_DIM) }
                 gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(dp(16), -1))
         }
@@ -8834,7 +8862,13 @@ class MainActivity : Activity() {
             is DrawerItem.App -> item.entry.label to item.entry.icon
             is DrawerItem.Folder -> item.folder.name to folderIconDrawable(item.folder)
         }
-        addView(ImageView(this@MainActivity).apply { setImageDrawable(icon) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        addView(ImageView(this@MainActivity).apply {
+            setImageDrawable(icon)
+            bindWhileAttached(paletteBindings) {
+                if (item is DrawerItem.Folder) setImageDrawable(folderIconDrawable(item.folder))
+                invalidate()
+            }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
         addView(TextView(this@MainActivity).apply {
             text = label
             setTextColor(C_TEXT)
@@ -9033,7 +9067,7 @@ class MainActivity : Activity() {
         }
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = roundPanel(C_PANEL_SOFT, 20)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 20) }
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         if (favApps.isEmpty()) {
@@ -9110,7 +9144,7 @@ class MainActivity : Activity() {
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = roundPanel(C_PANEL_SOFT, 20)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 20) }
             setPadding(dp(4), dp(4), dp(4), dp(4))
             addView(scroll, LinearLayout.LayoutParams(-1, -1))
         }
@@ -9136,7 +9170,7 @@ class MainActivity : Activity() {
         favApps.forEachIndexed { index, app ->
             if (SimpleFavoritesRowPolicy.showSeparatorBefore(index, favApps.size)) {
                 row.addView(View(this).apply {
-                    setBackgroundColor(SimpleFavoritesRowPolicy.dividerColor(accentColor()))
+                    onPalette { setBackgroundColor(SimpleFavoritesRowPolicy.dividerColor(accentColor())) }
                 }, LinearLayout.LayoutParams(dp(1), -1).apply { setMargins(0, dp(9), 0, dp(9)) })
             }
             val item = simpleFavoritesItemView(app)
@@ -9147,7 +9181,7 @@ class MainActivity : Activity() {
         return HorizontalScrollView(this).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
             isHorizontalScrollBarEnabled = false
-            background = roundPanel(surfaceColor(190, 0.04f), 18)
+            onPalette { background = roundPanel(surfaceColor(190, 0.04f), 18) }
             // Mirror the app list's vertical treatment on this horizontal viewport: favorites are
             // cropped to the panel's rounded left/right outline and fade as they scroll beneath it.
             clipToOutline = true
@@ -9249,7 +9283,7 @@ class MainActivity : Activity() {
         } else if (favoritesBarMoveKey != null) {
             alpha = 0.55f
         }
-        addView(ImageView(this@MainActivity).apply { setImageDrawable(app.icon) }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        addView(ImageView(this@MainActivity).apply { setImageDrawable(app.icon); bindWhileAttached(paletteBindings) { invalidate() } }, LinearLayout.LayoutParams(dp(38), dp(38)))
         addView(TextView(this@MainActivity).apply {
             text = app.label
             setTextColor(C_TEXT)
@@ -9475,7 +9509,7 @@ class MainActivity : Activity() {
     private fun Button.styleButton(primary: Boolean = false) {
         setTextColor(C_TEXT)
         textSize = 13f
-        background = roundPanel(if (primary) surfaceColor(255, 0.14f) else C_PANEL, 16)
+        onPalette { background = roundPanel(if (primary) surfaceColor(255, 0.14f) else C_PANEL, 16) }
         setAllCaps(false)
     }
 
@@ -9700,7 +9734,7 @@ class MainActivity : Activity() {
             val view = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = roundPanel(C_PANEL_SOFT, 18)
+                onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
                 setPadding(dp(6), dp(8), dp(6), dp(6))
                 addView(ImageView(this@MainActivity).apply { id = generatedIconViewId }, LinearLayout.LayoutParams(dp(42), dp(42)))
                 addView(TextView(this@MainActivity).apply {
@@ -10139,7 +10173,13 @@ class MainActivity : Activity() {
             is DrawerItem.App -> resolved.entry.label to resolved.entry.icon
             is DrawerItem.Folder -> resolved.folder.name to folderIconDrawable(resolved.folder)
         }
-        addView(ImageView(this@MainActivity).apply { setImageDrawable(icon) }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        addView(ImageView(this@MainActivity).apply {
+            setImageDrawable(icon)
+            bindWhileAttached(paletteBindings) {
+                if (resolved is DrawerItem.Folder) setImageDrawable(folderIconDrawable(resolved.folder))
+                invalidate()
+            }
+        }, LinearLayout.LayoutParams(dp(46), dp(46)))
         addView(TextView(this@MainActivity).apply {
             text = label
             setTextColor(C_TEXT)
@@ -10514,7 +10554,7 @@ class MainActivity : Activity() {
         }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundPanel(surfaceColor(246, 0.05f), 26)
+            onPalette { background = roundPanel(surfaceColor(246, 0.05f), 26) }
             setPadding(dp(14), dp(20), dp(14), dp(14))
             isClickable = true // eat taps so they don't fall through to the scrim and close the panel
         }
@@ -10525,7 +10565,7 @@ class MainActivity : Activity() {
         }
         header.addView(TextView(this).apply {
             text = "Widgets"
-            setTextColor(C_GOLD)
+            onPalette { setTextColor(C_GOLD) }
             textSize = 24f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -10534,7 +10574,7 @@ class MainActivity : Activity() {
             setTextColor(C_TEXT)
             textSize = 14f
             setPadding(dp(12), dp(7), dp(12), dp(7))
-            background = roundPanel(C_PANEL_SOFT, 14)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 14) }
             setOnClickListener {
                 closeWidgetSidebar()
                 buildWidgetPickerUi("sidebar")
@@ -10545,7 +10585,7 @@ class MainActivity : Activity() {
             setTextColor(C_TEXT)
             textSize = 14f
             setPadding(dp(12), dp(7), dp(12), dp(7))
-            background = roundPanel(C_PANEL_SOFT, 14)
+            onPalette { background = roundPanel(C_PANEL_SOFT, 14) }
             setOnClickListener { closeWidgetSidebar() }
         }, LinearLayout.LayoutParams(-2, -2))
         panel.addView(header, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(10)) })
@@ -10759,7 +10799,7 @@ class MainActivity : Activity() {
             // --- Live preview at top ---
             val previewWrapper = FrameLayout(this).apply {
                 layoutParams = LinearLayout.LayoutParams(-1, dp(130)).apply { setMargins(0, 0, 0, dp(6)) }
-                background = roundPanel(C_PANEL_SOFT, 18)
+                onPalette { background = roundPanel(C_PANEL_SOFT, 18) }
                 setPadding(dp(8), dp(8), dp(8), dp(8))
             }
             fun rebuildSidebarWidgets() {
@@ -10864,13 +10904,13 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(34), dp(18), dp(18))
-            setBackgroundColor(surfaceColor(235, 0.05f))
+            onPalette { setBackgroundColor(surfaceColor(235, 0.05f)) }
             val header = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(TextView(this@MainActivity).apply {
                     text = "Add widget"
-                    setTextColor(C_GOLD)
+                    onPalette { setTextColor(C_GOLD) }
                     textSize = 30f
                 }, LinearLayout.LayoutParams(0, dp(54), 1f))
                 addView(Button(this@MainActivity).apply {
@@ -10974,7 +11014,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(8), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         addView(simpleClockWidgetView(preview = true),
             LinearLayout.LayoutParams(dp(126), dp(84)).apply { setMargins(0, 0, dp(12), 0) })
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -11023,7 +11063,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(8), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         addView(buildSimpleMediaPage(preview = true),
             LinearLayout.LayoutParams(dp(126), dp(84)).apply { setMargins(0, 0, dp(12), 0) })
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -11076,7 +11116,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(8), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         addView(ElysiumDiscClockView(this@MainActivity).apply { setPreviewTime(10, 9, 36) },
             LinearLayout.LayoutParams(dp(84), dp(84)).apply { setMargins(0, 0, dp(12), 0) })
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -11125,7 +11165,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(8), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         addView(ElysiumDiscClockView(this@MainActivity, showReadout = true).apply { setPreviewTime(10, 9, 36) },
             LinearLayout.LayoutParams(dp(84), dp(84)).apply { setMargins(0, 0, dp(12), 0) })
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -11174,7 +11214,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(8), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         addView(ElysiumSphereClockView(this@MainActivity).apply { setPreviewTime(10, 9, 36) },
             LinearLayout.LayoutParams(dp(126), dp(106)).apply { setMargins(0, 0, dp(12), 0) })
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -11223,7 +11263,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(8), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         addView(ElysiumGaugeClockView(this@MainActivity).apply { setPreviewTime(10, 9, 36) },
             LinearLayout.LayoutParams(dp(126), dp(84)).apply { setMargins(0, 0, dp(12), 0) })
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -11272,13 +11312,13 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(8), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         addView(TextView(this@MainActivity).apply {
             text = "★"
             textSize = 30f
             gravity = Gravity.CENTER
-            setTextColor(C_GOLD)
-            background = roundPanel(surfaceColor(140, 0.05f), 12)
+            onPalette { setTextColor(C_GOLD) }
+            onPalette { background = roundPanel(surfaceColor(140, 0.05f), 12) }
         }, LinearLayout.LayoutParams(dp(84), dp(84)).apply { setMargins(0, 0, dp(12), 0) })
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         textBox.addView(TextView(this@MainActivity).apply {
@@ -11335,12 +11375,12 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(8), dp(8), dp(10), dp(8))
-        background = roundPanel(C_PANEL_SOFT, 16)
+        onPalette { background = roundPanel(C_PANEL_SOFT, 16) }
         val (spanCols, spanRows) = spanForProvider(info)
         val preview = ImageView(this@MainActivity).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageDrawable(widgetPreviewDrawable(info))
-            background = roundPanel(surfaceColor(140, 0.05f), 12)
+            onPalette { background = roundPanel(surfaceColor(140, 0.05f), 12) }
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         val textBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -11401,7 +11441,7 @@ class MainActivity : Activity() {
         is WidgetPickerDragPayload.System -> ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageDrawable(widgetPreviewDrawable(payload.provider))
-            background = roundPanel(surfaceColor(220, 0.05f), 12)
+            onPalette { background = roundPanel(surfaceColor(220, 0.05f), 12) }
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
     }
@@ -11587,7 +11627,8 @@ class MainActivity : Activity() {
                 }
             }
             val content = when {
-                placed.appWidgetId == FAVBAR_WIDGET_ID -> responsiveInternalWidget(rawContent, designWidthDp = 420, designHeightDp = 120)
+                // One item plus margins and shell padding. Longer rows scroll instead of shrinking.
+                placed.appWidgetId == FAVBAR_WIDGET_ID -> ResponsiveMediaWidgetFrame(this, 74, 72).apply { setContent(rawContent) }
                 placed.appWidgetId == SIMPLE_CLOCK_WIDGET_ID -> responsiveInternalWidget(rawContent, designWidthDp = 420, designHeightDp = 180)
                 placed.appWidgetId == SIMPLE_MEDIA_WIDGET_ID -> ResponsiveMediaWidgetFrame(this).apply { setContent(rawContent) }
                 demoWidgetKind(placed.appWidgetId) != null -> responsiveInternalWidget(rawContent, designWidthDp = 336, designHeightDp = 144)
@@ -11633,7 +11674,7 @@ class MainActivity : Activity() {
         cellHeightPx: () -> Int = ::widgetCellPx
     ): View {
         val container = WidgetCellContainer(this)
-        container.allowChildInteraction = initial.appWidgetId == SIMPLE_MEDIA_WIDGET_ID
+        container.allowChildInteraction = initial.appWidgetId == SIMPLE_MEDIA_WIDGET_ID || initial.appWidgetId == FAVBAR_WIDGET_ID
         container.addView(hostView, FrameLayout.LayoutParams(-1, -1))
         val cellW = cellWidthPx()
         val cellH = cellHeightPx()
@@ -11663,7 +11704,7 @@ class MainActivity : Activity() {
                 textSize = 14f
                 gravity = Gravity.CENTER
                 contentDescription = "Remove widget"
-                background = roundPanel(surfaceColor(255, 0.12f), 20)
+                onPalette { background = roundPanel(surfaceColor(255, 0.12f), 20) }
                 setOnClickListener { removeWidget(current, layer, storageKey, cols, rows, cellWidthPx, cellHeightPx) }
                 // Peek at ACTION_DOWN just to keep the container from stealing a slow tap as a drag; the
                 // click handling above still runs normally since this always returns false (unconsumed).
@@ -11684,7 +11725,7 @@ class MainActivity : Activity() {
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 contentDescription = "Resize widget"
-                background = roundPanel(surfaceColor(255, 0.12f), 20)
+                onPalette { background = roundPanel(surfaceColor(255, 0.12f), 20) }
             }
             var resizeStartX = 0f
             var resizeStartY = 0f

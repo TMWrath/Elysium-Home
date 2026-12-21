@@ -30,4 +30,17 @@ class RegressionTest(unittest.TestCase):
     def test_menu_symbols_have_clock_shadow(self):
         source = (ROOT / 'MainActivity.kt').read_text().split('fun quickMenuRow(')[1].split('text = label')[0]
         self.assertIn('setShadowLayer(2.2f, 0f, 1.5f, Color.BLACK)', source)
+
+    def test_quick_menu_outlines_both_tinted_symbols_and_labels(self):
+        src = (ROOT / 'MainActivity.kt').read_text()
+        row = src.split('fun quickMenuRow(')[1].split('setOnClickListener')[0]
+        self.assertEqual(2, row.count('QuickMenuText('))
+        self.assertEqual(2, row.count('setShadowLayer(2.2f, 0f, 1.5f, Color.BLACK)'))
+        for tint in ('C_TEXT', 'C_GOLD'):
+            self.assertIn('setTextColor(' + tint + ')', row)
+        outline = src.split('class QuickMenuText(')[1].split('super.onDraw(canvas)')[0]
+        self.assertIn('Paint.Style.STROKE', outline)
+        self.assertIn('Color.BLACK', outline)
+        self.assertIn('paint.set(original)', outline)
+
 if __name__ == '__main__': unittest.main()
