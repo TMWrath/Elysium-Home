@@ -71,6 +71,11 @@ class ElysiumWallpaperService : WallpaperService() {
         private var source: Bitmap? = null
         private val edenAuraRenderer = EdenAuraRenderer()
         private val edenAuraFrame = Runnable { drawFrame() }
+        private val lamp by lazy { BeastLava(resources) }
+        private val clock = android.view.Choreographer.getInstance()
+        private val lavaFrame = android.view.Choreographer.FrameCallback { if (visible && !engineDestroyed && isLava()) drawFrame() }
+        private val lavaEpoch = System.nanoTime()
+        private fun isLava() = renderPrefs.getString("wallpaper_source_kind", null) == "built_in_animated:beast_lava"
         private var edenAuraStartNs = 0L
         private var sourceUri: String? = null
         private var xPixelOffset = 0
@@ -136,6 +141,7 @@ class ElysiumWallpaperService : WallpaperService() {
                 runCatching { this@ElysiumWallpaperService.unregisterReceiver(stateReceiver) }
                 stateReceiverRegistered = false
             }
+            clock.removeFrameCallback(lavaFrame)
             stateHandler.removeCallbacksAndMessages(null)
             engineDestroyed = true
             decodeGeneration.incrementAndGet()
@@ -150,6 +156,7 @@ class ElysiumWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(isVisible: Boolean) {
             visible = isVisible
+            clock.removeFrameCallback(lavaFrame)
             stateHandler.removeCallbacks(edenAuraFrame)
             if (isVisible) {
                 deviceLocked = isKeyguardLocked()
@@ -246,6 +253,8 @@ class ElysiumWallpaperService : WallpaperService() {
 
         override fun onComputeColors(): android.app.WallpaperColors? {
             if (Build.VERSION.SDK_INT < 27) return null
+            if (isLava()) return android.app.WallpaperColors(
+                Color.valueOf(renderPrefs.getInt("theme_accent", BeastLava.COLOR)), Color.valueOf(Color.BLACK), null)
             if (isEdenAura()) {
                 return android.app.WallpaperColors(
                     Color.valueOf(renderPrefs.getInt("theme_accent", ThemeAccentPalette.colors.first())),
@@ -352,6 +361,14 @@ class ElysiumWallpaperService : WallpaperService() {
             val viewportLeft = (-xPixelOffset).coerceIn(0, (canvas.width - viewportWidth).coerceAtLeast(0))
             val viewportTop = (-yPixelOffset).coerceIn(0, (canvas.height - viewportHeight).coerceAtLeast(0))
 
+            if (isLava()) {
+                val elapsed = ((System.nanoTime()-lavaEpoch)%60_000_000_000L)/1_000_000_000f
+                lamp.draw(canvas,viewportLeft,viewportTop,viewportWidth,viewportHeight,elapsed,
+                    renderPrefs.getInt("theme_accent", BeastLava.COLOR))
+                clock.removeFrameCallback(lavaFrame)
+                if (visible) clock.postFrameCallback(lavaFrame)
+                return
+            }
             if (isEdenAura()) {
                 if (edenAuraStartNs == 0L) edenAuraStartNs = System.nanoTime()
                 val time = if (visible) (System.nanoTime() - edenAuraStartNs) / 1_000_000_000f else EdenAuraContract.STATIC_TIME_SECONDS

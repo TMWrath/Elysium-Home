@@ -1,0 +1,79 @@
+uniform float2 visit;
+uniform float4 wax0;
+uniform float4 wax1;
+uniform float4 wax2;
+uniform float4 wax3;
+uniform float4 wax4;
+uniform float4 wax5;
+uniform float4 wax6;
+uniform shader emblem;
+uniform float2 sizePx;
+uniform float seconds;
+uniform float3 tint;
+
+// Soft union keeps a bridge of wax as a rising lobe peels off its parent.
+float mergeWax(float a,float b,float k) {
+    float m=max(k-abs(a-b),0.0);
+    return max(a,b)+m*m*(0.25/k);
+}
+float drop(float2 q,float radius,float slope,float stretch) {
+    q.x+=q.y*slope;
+    q.y/=stretch;
+    q.x*=1.0+0.14*clamp(q.y/radius,-1.0,1.0);
+    return radius-length(q);
+}
+float parcel(float2 p,float2 flow,float4 b,float j,float a) {
+    float2 delta=p-b.xy;
+    float r=b.z;
+    float wave=sin(a*4.0+2.4*j);
+    float drift=b.w;
+    float2 q=delta+flow;
+    float neck=.5+.5*cos(a*3.0+1.8*j);
+    float stretch=1.0+.25*neck+.16*abs(drift);
+    float d=drop(q,r,.13*wave,stretch);
+    float2 lag=q+float2(.031*wave,drift*r*(1.0+1.63*neck));
+    d=mergeWax(d,drop(lag,r*(.35+.24*neck),-.17*wave,1.2),.86*r);
+    // The field changes in this parcel's moving frame, never at screen center.
+    if(abs(visit.x-j)<.5 && visit.y>0.0) {
+        float span=3.03*r;
+        float2 uv=(delta+flow*(1.0-visit.y))/span+.5;
+        float mark=(emblem.eval(uv*512.0+16.0).a*255.0-128.0)*(span/1024.0);
+        mark-=length(uv-clamp(uv,0.0,1.0))*span;
+        d=mix(d,mark,visit.y);
+    }
+    return d;
+}
+half4 main(float2 xy) {
+    float unit=min(sizePx.x,sizePx.y);
+    float2 halfBox=sizePx*(0.5/unit);
+    float2 p=xy/unit-halfBox;
+    float a=seconds*0.104719755;
+    float ripple=sin(6.2*p.y+a*4.0+sin(4.7*p.x-a*3.0));
+    float bend=cos(7.1*p.x-a*3.0+.9*sin(p.y*4.0+a*3.0));
+    float2 flow=float2(.024*ripple+.008*sin(14.0*p.y-a*5.0),
+                       .021*bend+.009*sin(10.0*p.y+5.0*p.x+a*4.0));
+    float d=abs(p.y+flow.y)-halfBox.y+.062+.026*sin(8.0*p.x+3.0*a);
+    d=mergeWax(d,parcel(p,flow,wax0,0.0,a),.069);
+    d=mergeWax(d,parcel(p,flow,wax1,1.0,a),.069);
+    d=mergeWax(d,parcel(p,flow,wax2,2.0,a),.069);
+    d=mergeWax(d,parcel(p,flow,wax3,3.0,a),.069);
+    d=mergeWax(d,parcel(p,flow,wax4,4.0,a),.069);
+    d=mergeWax(d,parcel(p,flow,wax5,5.0,a),.069);
+    d=mergeWax(d,parcel(p,flow,wax6,6.0,a),.069);
+    float2 q=p+flow;
+    for(int i=0;i<6;++i) {
+        float j=float(i);
+        float side=mod(j,2.0)*2.0-1.0;
+        float f=2.0*a+j*2.76;
+        float2 c=float2(side*(halfBox.x-.061+.039*sin(f)),halfBox.y*1.13*cos(f));
+        d=mergeWax(d,drop(q-c,.03+.014*sin(j*4.0),.2*cos(f),1.34),.055);
+    }
+    float shade=.5+.27*bend+.23*ripple;
+    float edge=max(0.0013,1.15/unit);
+    float heat=exp(-abs(d)*13.0);
+    float3 bg=float3(.016,.008,.039)+tint*(.012+.035*shade+.19*heat*heat);
+    float3 hot=min(float3(1.0),tint*1.28+float3(.105,.38,.048));
+    float3 body=mix(tint*float3(.78,.42,.86),hot,clamp(.17+shade*.49+d*2.15,0.0,1.0));
+    body+=float3(.26,.28,.14)*exp(-abs(d)*111.0)*(.45+shade);
+    return half4(mix(bg,body,smoothstep(-edge,edge,d)),1.0);
+}

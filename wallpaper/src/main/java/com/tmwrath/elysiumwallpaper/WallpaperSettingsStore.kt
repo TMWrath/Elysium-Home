@@ -21,7 +21,7 @@ class WallpaperSettingsStore(private val context: Context) {
         put("wallpaper_tile_portrait_rows", 3)
         put("wallpaper_tile_landscape_columns", 3)
         put("wallpaper_tile_landscape_rows", 2)
-        put("theme_accent", EdenAuraContract.ACCENT)
+        put("theme_accent", if (item.animatedRenderer == BeastLava.ID) BeastLava.COLOR else EdenAuraContract.ACCENT)
         put("wallpaper_color_match", false)
     }
     fun save(id: String, values: Map<String, Any>) { replace(saved(id), values) }

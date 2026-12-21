@@ -6,17 +6,17 @@ import android.net.Uri
 
 /** Matches Elysium MainActivity's surfaceColor, C_TEXT, C_MUTED and C_STROKE contracts. */
 data class WallpaperUiTheme(
-    val accent: Int = 0xffeeeeee.toInt(),
-    val surface: Int = 0xff121212.toInt(),
+    val accent: Int = 0xffc7cad2.toInt(),
+    val surface: Int = 0xff08080a.toInt(),
     val linked: Boolean = false,
     val colorMatch: Boolean = false
 ) {
     val text = Color.rgb(248, 248, 248)
-    val muted = Color.rgb(150, 150, 150)
-    val overlay get() = surfaceColor(205, 0.05f)
+    val muted = Color.rgb(164, 165, 173)
+    val overlay get() = Color.rgb(8, 8, 10)
     val primaryPanel get() = surfaceColor(255, 0.14f)
     val panel get() = surfaceColor(236, 0.07f)
-    val softPanel get() = surfaceColor(210, 0.09f)
+    val softPanel get() = surfaceColor(255, 0.075f)
     val stroke get() = Color.argb(if (surface == Color.BLACK) 60 else 44, 255, 255, 255)
     private fun surfaceColor(alpha: Int, lightness: Float): Int {
         if (surface == Color.BLACK) return Color.argb(alpha, 0, 0, 0)

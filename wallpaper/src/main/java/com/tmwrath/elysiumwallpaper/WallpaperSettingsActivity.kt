@@ -94,7 +94,9 @@ class WallpaperSettingsActivity : Activity() {
     }
     override fun onDestroy() { generation++; previews.shutdownNow(); themeWorker.shutdownNow(); super.onDestroy() }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-    private fun panel(color: Int = uiTheme.softPanel, radius: Int = 18) = GradientDrawable().apply {
+    private val regular by lazy { android.graphics.Typeface.createFromAsset(assets, "fonts/Tinos-Regular.ttf") }
+    private fun copyView() = TextView(this).apply { typeface = regular }
+    private fun panel(color: Int = uiTheme.softPanel, radius: Int = 2) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat()
         setStroke(dp(1), uiTheme.stroke)
     }
@@ -102,50 +104,71 @@ class WallpaperSettingsActivity : Activity() {
         generation++
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18),dp(34),dp(18),dp(18))
+            setPadding(dp(18),dp(12),dp(18),dp(18))
             setBackgroundColor(uiTheme.overlay)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0,0,0,dp(14))
+            setPadding(0,0,0,dp(8))
         }
-        header.addView(TextView(this).apply {
-            text = if (selected == null) "T.M. Wrath" else title
-            setTextColor(uiTheme.accent); textSize = 30f
-            typeface = android.graphics.Typeface.create("sans-serif-light",android.graphics.Typeface.NORMAL)
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        },LinearLayout.LayoutParams(0,dp(54),1f))
-        header.addView(TextView(this).apply {
-            text = if(selected == null) "Done" else "Back"
-            contentDescription = text
-            textSize = 13f; setTextColor(uiTheme.text)
+        header.addView(ImageView(this).apply {
+            setImageResource(R.drawable.beast)
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(27), dp(38)))
+        header.addView(copyView().apply {
+            text = "T.M. WRATH"
+            setTextColor(uiTheme.text)
+            textSize = if (resources.configuration.screenWidthDp < 360) 16f else 19f
+            letterSpacing = 0.17f
+            setPadding(dp(12), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(copyView().apply {
+            text = if (selected == null) "Done" else "Back"
+            textSize = 16f
+            setTextColor(uiTheme.text)
             gravity = android.view.Gravity.CENTER
-            background = panel(if (selected == null) uiTheme.primaryPanel else uiTheme.panel, 16); isClickable = true; isFocusable = true
-            setOnClickListener { if(selected == null) finish() else showGallery() }
-        },LinearLayout.LayoutParams(dp(112),dp(46)).apply { marginStart = dp(8) })
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x22ffffff), panel(), null)
+            isFocusable = true
+            setOnClickListener { if (selected == null) finish() else showGallery() }
+        }, LinearLayout.LayoutParams(dp(68), dp(48)))
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8),dp(8),dp(8),dp(8))
+            setPadding(0,dp(4),0,dp(8))
         }
         val scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
         settingsScroll = scroll
         root.addView(header,LinearLayout.LayoutParams(-1,-2))
+        root.addView(android.view.View(this).apply { setBackgroundColor(uiTheme.stroke) }, -1, dp(1))
+        root.addView(copyView().apply {
+            text = title
+            textSize = if (selected == null) 32f else 26f
+            setTextColor(uiTheme.text)
+            setPadding(0, dp(14), 0, dp(8))
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
         if (selected == null) {
             val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             listOf("static" to "Static", "animated" to "Animated", "tiles" to "Tiles").forEach { (key, title) ->
-                tabs.addView(TextView(this).apply {
+                tabs.addView(copyView().apply {
                     text = title
                     textSize = 16f
                     gravity = android.view.Gravity.CENTER
                     isSelected = galleryTab == key
                     setTextColor(if (isSelected) uiTheme.accent else uiTheme.muted)
-                    background = panel(if (galleryTab == key) uiTheme.panel else uiTheme.softPanel)
+                    val activeTab = isSelected
+                    background = android.graphics.drawable.LayerDrawable(arrayOf(
+                        android.graphics.drawable.ColorDrawable(if (activeTab) uiTheme.accent else uiTheme.stroke)
+                    )).apply {
+                        setLayerHeight(0, dp(if (activeTab) 2 else 1))
+                        setLayerGravity(0, android.view.Gravity.BOTTOM or android.view.Gravity.FILL_HORIZONTAL)
+                    }
                     isClickable = true; isFocusable = true
                     setOnClickListener { if (galleryTab != key) { galleryTab = key; showGallery() } }
                 }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-                    marginStart = dp(4); marginEnd = dp(4); bottomMargin = dp(12)
+                    bottomMargin = dp(6)
                 })
             }
             root.addView(tabs, LinearLayout.LayoutParams(-1, -2))
@@ -155,22 +178,22 @@ class WallpaperSettingsActivity : Activity() {
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
                 androidx.core.view.WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(dp(18)+bars.left,dp(34)+bars.top,dp(18)+bars.right,dp(18)+bars.bottom)
+            v.setPadding(dp(18)+bars.left,dp(12)+bars.top,dp(18)+bars.right,dp(18)+bars.bottom)
             insets
         }
         androidx.core.view.ViewCompat.requestApplyInsets(root)
     }
     private fun label(value: String, size: Float = 15f) {
         val section = size >= 20f
-        list.addView(TextView(this).apply {
-            text = value; textSize = if(section) 13f else 12f
+        list.addView(copyView().apply {
+            text = value; textSize = if(section) size else 14f
             setTextColor(if(section) uiTheme.accent else uiTheme.muted)
-            if(section) letterSpacing = 0.08f
-            setPadding(dp(8),dp(if(section) 14 else 8),dp(8),dp(if(section) 6 else 12))
+            if(section) letterSpacing = 0.025f
+            setPadding(0,dp(if(section) 8 else 4),0,dp(if(section) 10 else 4))
         })
     }
     private fun button(value: CharSequence, action: () -> Unit) {
-        list.addView(TextView(this).apply {
+        list.addView(copyView().apply {
             text = value; textSize = 16f; setTextColor(uiTheme.text)
             minHeight = dp(52); gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(14),dp(12),dp(14),dp(12))
@@ -183,7 +206,14 @@ class WallpaperSettingsActivity : Activity() {
     private fun toast(value: String) = Toast.makeText(this,value,Toast.LENGTH_LONG).show()
     private fun gridCell(item: BuiltInWallpaper): android.view.View {
         val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val image = ImageView(this).apply {
+        val image = when {
+            item.animatedRenderer == BeastLava.ID -> LiveGalleryImage(this,
+                store.values(item)["theme_accent"] as? Int ?: BeastLava.COLOR, lava = true)
+            item.animatedRenderer == "eden_aura" -> LiveGalleryImage(this,
+                store.values(item)["theme_accent"] as? Int ?: EdenAuraContract.ACCENT)
+            item.lockedDrawableName != null -> LiveGalleryImage(this, null)
+            else -> ImageView(this)
+        }.apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             contentDescription = item.title
             background = panel()
@@ -191,35 +221,52 @@ class WallpaperSettingsActivity : Activity() {
             isClickable = true; isFocusable = true
             setOnClickListener { showDesign(item) }
         }
-        cell.addView(image, LinearLayout.LayoutParams(-1, dp(150)))
-        cell.addView(TextView(this).apply {
+        cell.addView(image, LinearLayout.LayoutParams(-1, dp(184)))
+        cell.addView(copyView().apply {
             text = item.title + if(store.active.getString("design_id",null) == item.drawableName) " · Selected" else ""
-            textSize = 13f; setTextColor(uiTheme.text)
+            textSize = 15f; setTextColor(uiTheme.text)
             gravity = android.view.Gravity.CENTER
             setPadding(dp(6),dp(8),dp(6),dp(8))
             isClickable = true; isFocusable = true
             setOnClickListener { showDesign(item) }
         }, LinearLayout.LayoutParams(-1, -2))
-        val ticket = generation
-        val id = resources.getIdentifier(item.drawableName,"drawable",packageName)
-        if (id != 0) previews.execute {
-            val bitmap = BitmapFactory.decodeResource(resources,id,BitmapFactory.Options().apply { inSampleSize = 4 })
-            runOnUiThread { if(ticket == generation && !isDestroyed) image.setImageBitmap(bitmap) else bitmap?.recycle() }
+        if (item.animatedRenderer == null) {
+            val ticket = generation
+            previews.execute {
+                fun decode(name: String): android.graphics.Bitmap? {
+                    val id = resources.getIdentifier(name, "drawable", packageName)
+                    if (id == 0) return null
+                    return BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply {
+                        inSampleSize = if (item.lockedDrawableName == null) 4 else 2
+                    })
+                }
+                val home = decode(item.drawableName)
+                val lock = item.lockedDrawableName?.let { decode(it) }
+                runOnUiThread {
+                    if (ticket == generation && !isDestroyed) {
+                        image.setImageBitmap(home)
+                        if (image is LiveGalleryImage) image.lockFrame = lock
+                    } else {
+                        home?.recycle()
+                        lock?.recycle()
+                    }
+                }
+            }
         }
         return cell
     }
     private fun showGallery() {
         selected = null
-        page("T.M. Wrath")
+        page("Wallpapers")
         val active = WallpaperManager.getInstance(this).wallpaperInfo?.packageName == packageName
-        label(if(active) "Active on this device" else "Works with any launcher. Android will ask before applying it.")
-        label(when {
-            uiTheme.linked && uiTheme.colorMatch -> "Theme · Elysium Home / Color Match"
-            uiTheme.linked -> "Theme · Elysium Home"
-            else -> "Theme · Elysium neutral. Install the updated Home to follow its colors."
-        })
+        val themeName = when {
+            uiTheme.linked && uiTheme.colorMatch -> "Elysium Home · Color Match"
+            uiTheme.linked -> "Elysium Home"
+            else -> "Silver"
+        }
+        label(if (active) "Active on this device  /  $themeName" else "Preview only  /  $themeName")
         val sections = when (galleryTab) {
-            "animated" -> listOf("Live designs" to WallpaperGalleryCatalog.animated)
+            "animated" -> listOf("Live designs" to WallpaperGalleryCatalog.animated.filter { it.animatedRenderer != BeastLava.ID || android.os.Build.VERSION.SDK_INT >= 33 })
             "tiles" -> listOf("Patterns" to WallpaperGalleryCatalog.tiles)
             else -> listOf("Artwork" to WallpaperGalleryCatalog.presets)
         }
@@ -232,7 +279,7 @@ class WallpaperSettingsActivity : Activity() {
                     list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                 }
                 row?.addView(gridCell(item), LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    marginEnd = if (index % 2 == 0) dp(8) else 0
+                    marginEnd = if (index % 2 == 0) dp(12) else 0
                 })
             }
         }
@@ -256,7 +303,8 @@ class WallpaperSettingsActivity : Activity() {
         label("Appearance",22f)
         if(item.animatedRenderer != null) {
             label("Accent color")
-            ThemeAccentPalette.colors.forEach { color ->
+            val colors = if (item.animatedRenderer == BeastLava.ID) listOf(BeastLava.COLOR) + ThemeAccentPalette.colors else ThemeAccentPalette.colors
+            colors.forEach { color ->
                 val hex = Integer.toHexString(color).takeLast(6).uppercase()
                 val selected = draft["theme_accent"] == color
                 val labelText = SpannableString("●  #$hex${if (selected) " · Selected" else ""}")
@@ -288,7 +336,7 @@ class WallpaperSettingsActivity : Activity() {
     }
     private fun slider(title: String, key: String, min: Int, max: Int) {
         val value = (draft[key] as? Int ?: min).coerceIn(min,max)
-        val text = TextView(this).apply { setTextColor(uiTheme.text); textSize = 16f; this.text = "$title: $value" }; list.addView(text)
+        val text = copyView().apply { setTextColor(uiTheme.text); textSize = 16f; this.text = "$title: $value" }; list.addView(text)
         list.addView(SeekBar(this).apply {
             this.max = max-min; progress = value-min; contentDescription = title
             val tint = android.content.res.ColorStateList.valueOf(uiTheme.accent)

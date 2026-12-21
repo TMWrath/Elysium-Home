@@ -9,6 +9,7 @@ class WallpaperDraftPreview(context: Context, private val item: BuiltInWallpaper
     private val values: () -> Map<String, Any>) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val aura = EdenAuraRenderer()
+    private val lamp = if (item.animatedRenderer == BeastLava.ID) BeastLava(resources) else null
     private val started = System.nanoTime()
     private val bitmap = resources.getIdentifier(item.drawableName, "drawable", context.packageName).let {
         if (it == 0) null else BitmapFactory.decodeResource(resources, it, BitmapFactory.Options().apply { inSampleSize = 2 })
@@ -24,7 +25,10 @@ class WallpaperDraftPreview(context: Context, private val item: BuiltInWallpaper
         canvas.scale(width.toFloat() / w, height.toFloat() / h)
         val draft = values()
         fun number(key: String, fallback: Int) = draft[key] as? Int ?: fallback
-        if (item.animatedRenderer != null) {
+        if (lamp != null) {
+            lamp.draw(canvas,0,0,w,h,(System.nanoTime()-started)/1_000_000_000f,number("theme_accent",BeastLava.COLOR))
+            if (isShown) postInvalidateOnAnimation()
+        } else if (item.animatedRenderer != null) {
             aura.render(canvas, 0, 0, w, h, (System.nanoTime() - started) / 1_000_000_000f,
                 metrics.density, number("theme_accent", ThemeAccentPalette.colors.first()))
             if (isShown) postInvalidateOnAnimation()

@@ -51,6 +51,9 @@ object WallpaperGalleryCatalog {
     )
 
     val animated = listOf(
+        BuiltInWallpaper("Beast · Lava", "beast_lava_preview", false,
+            description = "Watch closely. A rising or sinking glob may briefly take the shape of the Beast.",
+            animatedRenderer = BeastLava.ID),
         BuiltInWallpaper(
             "E.373 — Home On · Lock Off",
             "wallpaper_wrath_e373_on",
