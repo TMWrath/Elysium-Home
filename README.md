@@ -2,6 +2,18 @@
 
 Elysium Home is an Android launcher with a customizable dock, favorites bar, widgets, and Sideblade drawer. Simple mode offers a label-first layout; hold a favorite and slide it to rearrange the bar.
 
+## Workspaces (Spaces)
+
+Keep a calendar widget and project folders on your **Work** home screen, then switch to **Music** for playback controls and a dock full of audio apps. Switch back to Work and your calendar is right where you left it.
+
+Elysium lets you keep up to **five personal Spaces**. Each saves its own home screen layout, folders, widgets, widget sidebar, dock, wallpaper, and gestures.
+
+1. Open **Settings → Workspaces → New workspace** and give your Space a name.
+2. Tap its name to switch to it. New Spaces start empty, so you can build a layout without rearranging your current one.
+3. To switch back, tap another Space in **Workspaces**. For a shortcut, assign a home screen gesture to the Space you want to open.
+
+Press and hold a Space to rename or delete it. The built-in **Demo Showcase** is separate from your five personal Spaces.
+
 ## Folder appearance in the launcher’s theme editor
 
 <img src="media/view-1.jpg" alt="Folder shape and built-in icon controls" width="340"> <img src="media/view-2.jpg" alt="Folder theme preview and color options" width="340">
