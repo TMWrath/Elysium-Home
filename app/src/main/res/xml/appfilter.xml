@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item component="ComponentInfo{com.google.android.gm/com.google.android.gm.ConversationListActivityGmail}" drawable="bipack_com_google_android_gm" />
+    <item component="ComponentInfo{com.affirm.central/com.affirm.central.MainActivity}" drawable="bipack_com_affirm_central" />
+    <item component="ComponentInfo{com.amazon.mShop.android.shopping/com.amazon.mShop.home.HomeActivity}" drawable="bipack_com_amazon_mshop_android_shopping" />
+    <item component="ComponentInfo{com.audible.application/com.audible.application.MainLauncher}" drawable="bipack_com_audible_application" />
+    <item component="ComponentInfo{bbl.intl.bambulab.com/com.bambulab.bambulab.MainActivity}" drawable="bipack_bbl_intl_bambulab_com" />
+    <item component="ComponentInfo{com.x8bit.bitwarden/com.x8bit.bitwarden.MainActivity}" drawable="bipack_com_x8bit_bitwarden" />
+</resources>

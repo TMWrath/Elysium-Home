@@ -1,0 +1,8 @@
+<resources>
+    <!-- Android 8.0 rejects setRequestedOrientation() for translucent activities.
+         Elysium is a Home activity and fills the display, so mark its API-26
+         window as non-translucent while retaining the wallpaper-backed window. -->
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">false</item>
+    </style>
+</resources>

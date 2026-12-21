@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@xml/appfilter,@drawable/bipack_com_google_android_gm,@drawable/bipack_com_affirm_central,@drawable/bipack_com_amazon_mshop_android_shopping,@drawable/bipack_com_audible_application,@drawable/bipack_bbl_intl_bambulab_com,@drawable/bipack_com_x8bit_bitwarden" />

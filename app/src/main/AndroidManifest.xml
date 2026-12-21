@@ -1,0 +1,89 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Required for WallpaperManager.setStream(..., FLAG_SYSTEM / FLAG_LOCK). -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- WallpaperBindingGuard posts a one-tap restore notice after system updates clear the live binding. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Lets the launcher fire ACTION_UNINSTALL_PACKAGE for the long-press Uninstall action. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <permission android:name="com.tmwrath.elysiumhome.permission.WALLPAPER_MIGRATION" android:protectionLevel="signature" />
+    <queries>
+        <package android:name="com.tmwrath.tmw" />
+        <intent><action android:name="android.service.wallpaper.WallpaperService" /></intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Icon-pack package visibility (API 30+): one <intent> per action in
+             IconPackDiscovery.ICON_PACK_INTENT_ACTIONS — keep the two lists in sync, or
+             queryIntentActivities silently returns nothing for installed packs. -->
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.anddoes.launcher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.gau.go.launcherex.theme" />
+        </intent>
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="org.adw.launcher.icons.ACTION_PICK_ICON" />
+        </intent>
+        <intent>
+            <action android:name="com.fede.launcher.THEME_ICONPACK" />
+        </intent>
+        <intent>
+            <action android:name="com.dlto.atom.launcher.THEME" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Elysium Home"
+        android:theme="@style/AppTheme">
+        <provider android:name=".CompanionThemeProvider" android:authorities="com.tmwrath.elysiumhome.theme" android:exported="true" />
+        <activity
+            android:name=".MainActivity"
+            android:clearTaskOnLaunch="true"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:screenOrientation="fullUser">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".WallpaperImagePickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/AppTheme" />
+        <service
+            android:name=".SidebladeService"
+            android:exported="false" />
+        <service
+            android:name=".SimpleMediaNotificationListener"
+            android:exported="true"
+            android:label="Elysium media controls"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <activity android:name=".NativeWallpaperActivity" android:exported="false" />
+        <provider android:name=".WallpaperMigrationProvider" android:authorities="com.tmwrath.elysiumhome.wallpaper-migration" android:exported="true" android:permission="com.tmwrath.elysiumhome.permission.WALLPAPER_MIGRATION" />
+    </application>
+</manifest>
