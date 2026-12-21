@@ -30,17 +30,38 @@ Elysium lets you keep up to **five personal Spaces**. Each saves its own home sc
 
 Press and hold a Space to rename or delete it. The built-in **Demo Showcase** is separate from your five personal Spaces.
 
-## Folder appearance in the launcher’s theme editor
+## Theming
+
+Open **Settings → Theme** to customize folders and app icons, pick your own colors, or let your home wallpaper set the palette.
+
+### Folders
+
+In **Folders**, turn on **Show App Preview Grid** to see up to four apps on each folder. Prefer a single symbol? Turn the grid off and choose a built-in icon or a custom image. Empty folders always use the folder icon.
+
+Set a default shape, border, opacity, and text color for your folders. You can also give an individual folder its own style without changing the others.
 
 <img src="media/view-1.jpg" alt="Folder shape and built-in icon controls" width="340"> <img src="media/view-2.jpg" alt="Folder theme preview and color options" width="340">
 
 [Watch the six-second screenshot reel](media/preview.mp4) · Captured Android interface, shown without personal content.
 
-## Themed icons · 1.00.18
+### Icons
 
-Turn on **Themed icons** in the theme editor’s **Icons** tab to match the launcher and Sideblade to your accent and surface colors. Change the palette or use Color Match to recolor the icons. Turn the switch off to return to your previous icon source.
+In **Icons**, preview the original app icons, the built-in Elysium pack, or a compatible icon pack installed on your device. Turn on **Themed icons** to use your accent and surface colors across the launcher and Sideblade. Turn it off to return to your previous icon source.
 
 On Android 13 and newer, Elysium looks for the app’s own monochrome artwork first. If that’s missing, it tries the adaptive foreground or the original icon. If it can’t extract a usable mark, it keeps the original artwork.
+
+### Colors
+
+In **Global**, turn off **Match wallpaper colors** to choose two colors independently:
+
+- **Accent color** highlights details such as icons and headers.
+- **Surface tint** sets the background color of the dock, Sideblade, folders, and cards. Choose **Blackout** for pure black.
+
+### Automatic theming from your wallpaper
+
+Open **Global → Wallpaper colors** and turn on **Match wallpaper colors**. Each time you apply a new home wallpaper, Elysium updates the accent and surface colors to match. If **Themed icons** is on, your icons follow the new palette too.
+
+For example, switch from a sunset photo to a forest scene and the launcher picks up the new colors without you having to choose swatches again.
 
 ## Build the launcher
 
