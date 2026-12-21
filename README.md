@@ -1,6 +1,22 @@
 # Elysium Home
 
-Elysium Home is an Android launcher with a customizable dock, favorites bar, widgets, and Sideblade drawer. Simple mode offers a label-first layout; hold a favorite and slide it to rearrange the bar.
+Elysium Home is an Android launcher with two home screen styles. Choose **Simple** to browse apps by name or **Normal** to arrange apps, folders, and widgets yourself.
+
+## Launcher styles: Simple and Normal
+
+Choose a style during setup or switch anytime in **Settings → Launcher mode**. Trying Simple keeps your Normal layout intact.
+
+### Simple
+
+Find apps by name instead of scanning a grid of icons. A digital clock, search field, and alphabetical list of app names sit over your wallpaper. Press and hold an app to **Add to favorites** or **Add to folder**. Swipe across the clock to bring up media controls.
+
+To return to your saved layout, press and hold the clock and choose **Switch to normal launcher**.
+
+### Normal
+
+Arrange your home screen around what you want to see at a glance. Put a calendar widget above your dock, group apps into folders, and keep your most-used apps in the Favorites bar. Press and hold a favorite, then slide it to change its position.
+
+Use gestures and the Sideblade drawer for quick access, or set up [Workspaces (Spaces)](#workspaces-spaces) to switch between entire layouts.
 
 ## Workspaces (Spaces)
 
