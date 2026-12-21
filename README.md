@@ -30,6 +30,18 @@ Elysium lets you keep up to **five personal Spaces**. Each saves its own home sc
 
 Press and hold a Space to rename or delete it. The built-in **Demo Showcase** is separate from your five personal Spaces.
 
+## Sideblade
+
+Open another app without going back to your home screen. For example, while reading a recipe in your browser, swipe in from the edge, search for **Clock**, and open it to set a timer. If you just want to check a folder, tap outside the drawer to return to the recipe.
+
+1. Open **Settings → Sideblade**, grant permission to display over other apps, and turn on **Enable Sideblade**.
+2. Choose the left or right edge. Adjust the handle’s width, height, distance from the top, and opacity so it sits within thumb reach.
+3. Tap the handle or swipe inward to open the drawer. Pick a favorite, browse folders, or slide along the alphabet rail to jump to a letter.
+
+Sideblade follows your launcher style. **Simple** shows apps and favorites by name. **Normal** shows app icons, package names, and an icon-based Favorites bar.
+
+Under **Sideblade gestures**, assign separate actions to a tap and to inward, upward, and downward swipes. For example, keep the inward swipe for the drawer, swipe up to launch an app, and swipe down to switch [Spaces](#workspaces-spaces).
+
 ## Theming
 
 Open **Settings → Theme** to customize folders and app icons, pick your own colors, or let your home wallpaper set the palette.
