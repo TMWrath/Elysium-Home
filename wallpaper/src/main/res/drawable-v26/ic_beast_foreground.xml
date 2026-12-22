@@ -1,0 +1,5 @@
+<!-- Center the original Beast mark at 38 x 53.6 dp in the 108 dp adaptive canvas. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/beast"
+    android:insetLeft="32.407%" android:insetRight="32.407%"
+    android:insetTop="25.197%" android:insetBottom="25.197%" />

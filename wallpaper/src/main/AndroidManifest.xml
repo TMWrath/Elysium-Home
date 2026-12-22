@@ -1,12 +1,29 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <queries><provider android:authorities="com.tmwrath.elysiumhome.theme" /></queries>
-    <application android:allowBackup="false" android:label="T.M. Wrath" android:icon="@drawable/ic_wallpaper" android:theme="@style/WallpaperTheme">
-        <activity android:name=".WallpaperSettingsActivity" android:exported="true">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries>
+        <package android:name="com.tmwrath.evokb" />
+        <package android:name="com.tmwrath.spire" />
+        <package android:name="com.tmwrath.elysiumhome" />
+        <provider android:authorities="com.tmwrath.elysiumhome.theme" /></queries>
+    <application android:allowBackup="false" android:label="T.M. Wrath" android:icon="@drawable/ic_wallpaper" android:roundIcon="@drawable/ic_wallpaper" android:theme="@style/WallpaperTheme">
+        <activity android:name=".WallpaperSettingsActivity" android:exported="true" />
+        <activity android:name=".AppUpdatesActivity" android:exported="false" />
+        <activity android:name=".ProjectsActivity" android:exported="false" />
+        <activity android:name=".HomeActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
         <service android:name=".ElysiumWallpaperService" android:exported="true" android:label="T.M. Wrath" android:permission="android.permission.BIND_WALLPAPER">
             <intent-filter><action android:name="android.service.wallpaper.WallpaperService" /></intent-filter>
             <meta-data android:name="android.service.wallpaper" android:resource="@xml/elysium_wallpaper" />
         </service>
+        <service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_files" />
+        </provider>
+        <activity android:name=".UpdateActivity" android:exported="true" />
     </application>
 </manifest>

@@ -11,7 +11,7 @@ final class WaxMotion {
     private double time, next, began, duration;
     private float previous = -1;
     int chosen = -1;
-    float blend;
+    float blend, sweep;
 
     WaxMotion(Random random) {
         this.random=random;
@@ -64,8 +64,10 @@ final class WaxMotion {
             if(random.nextDouble()>.39) chosen=-1;
             began=time;
         }
-        double u=(time-began)/duration;
-        double v=chosen<0?0:Math.min(1,Math.min(u,1-u)*2.85);
-        blend=(float)(v*v*(3-2*v));
+        double u=chosen<0?0:(time-began)/duration;
+        // Wide, continuously changing crest; opposite sweep on the way out.
+        double wave=Math.sin(Math.PI*u);
+        blend=(float)(wave*wave*(1.65-.65*wave*wave));
+        sweep=(float)Math.sin(2*Math.PI*u);
     }
 }

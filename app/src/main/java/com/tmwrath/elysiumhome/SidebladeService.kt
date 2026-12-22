@@ -44,6 +44,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
+import android.widget.ListView
+import android.widget.BaseAdapter
+import android.widget.AbsListView
 import android.widget.TextView
 
 import androidx.core.content.ContextCompat
@@ -54,7 +57,6 @@ import com.tmwrath.elysiumhome.demo.DemoCatalog
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
-import kotlin.concurrent.thread
 
 class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeListener {
     companion object {
@@ -81,7 +83,7 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
         appIndex.clear()
         appIndex.putAll(apps.associateBy { it.component.flattenToString() })
     }
-    private var appIconLoadGeneration = 0
+    @Volatile private var appIconLoadGeneration = 0
     private var folderStack = mutableListOf<String>()
     private var currentQuery = ""
     private var sidebladeRailAlphabetical = false
@@ -102,6 +104,12 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
             stopSelf()
             return
         }
+        ContextCompat.registerReceiver(this, packageEvents, IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         loadApps()
         prefs.registerOnSharedPreferenceChangeListener(this)
         registerSystemDialogReceiver()
@@ -113,17 +121,20 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
             stopSelf()
             return START_NOT_STICKY
         }
-        loadApps()
-        refreshHandle()
+        if (handleView == null) showHandle()
         if (intent?.action == ACTION_OPEN_DRAWER) showDrawer()
         return START_STICKY
     }
 
     override fun onDestroy() {
+        ++appIconLoadGeneration
+        appLoader.shutdownNow()
+        runCatching { unregisterReceiver(packageEvents) }
         prefs.unregisterOnSharedPreferenceChangeListener(this)
         mainHandler.removeCallbacks(refreshIconPalette)
         unregisterSystemDialogReceiver()
         removeDrawer()
+        finishClosingDrawer()
         removeHandle()
         super.onDestroy()
     }
@@ -389,10 +400,8 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
     }
 
     private fun showDrawer() {
-        if (drawerView != null) {
-            rebuildDrawer()
-            return
-        }
+        if (drawerView != null) return
+        finishClosingDrawer()
         folderStack.clear()
         currentQuery = ""
         val root = FrameLayout(this).apply {
@@ -452,46 +461,49 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
         }
         drawerView = root
         drawerPanel = panel
-        applyGlobalTypeface(root)
-        root.viewTreeObserver.addOnGlobalLayoutListener {
-            if (root.isAttachedToWindow) applyGlobalTypeface(root)
-        }
         windowManager.addView(root, params)
         ViewCompat.requestApplyInsets(root)
-        root.alpha = 0f
         panel.translationX = if (sidebladeSide() == "left") {
             -(resources.displayMetrics.widthPixels * 0.88f)
         } else {
             resources.displayMetrics.widthPixels * 0.88f
         }
-        root.animate().alpha(1f).setDuration(220L).start()
         panel.animate().translationX(0f).setDuration(260L).start()
         root.requestFocus()
         rebuildDrawer()
     }
 
+    private var closingRoot: View? = null
+    private var closingPanel: View? = null
+
+    private fun finishClosingDrawer() {
+        val root = closingRoot ?: return
+        closingRoot = null
+        closingPanel?.animate()?.cancel()
+        closingPanel = null
+        runCatching { windowManager.removeView(root) }
+    }
+
     private fun removeDrawer() {
         val root = drawerView ?: return
-        val panel = drawerPanel
+        val panel = drawerPanel ?: return
+        cancelRailReset()
         drawerView = null
         drawerPanel = null
         folderStack.clear()
         currentQuery = ""
-        root.animate().cancel()
-        panel?.animate()?.cancel()
-        root.animate().alpha(0f).setDuration(200L).start()
+        panel.animate().cancel()
+        closingRoot = root
+        closingPanel = panel
         val distance = resources.displayMetrics.widthPixels * 0.88f *
             if (sidebladeSide() == "left") -1f else 1f
-        panel?.animate()
-            ?.translationX(distance)
-            ?.setDuration(230L)
-            ?.withEndAction { runCatching { windowManager.removeView(root) } }
-            ?.start()
-            ?: runCatching { windowManager.removeView(root) }
+        panel.animate().translationX(distance).setDuration(230L)
+            .withEndAction { if (closingRoot === root) finishClosingDrawer() }.start()
     }
 
     private fun rebuildDrawer() {
         val panel = drawerPanel ?: return
+        cancelRailReset()
         val presentation = presentation()
         panel.removeAllViews()
         val titleRow = LinearLayout(this).apply {
@@ -537,13 +549,13 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
             })
         }
         panel.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(6), 0, dp(10)) })
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val adapter = DrawerAdapter(presentation, globalTypeface())
+        val scroll = ListView(this).apply {
             tag = "sideblade-items"
-        }
-        val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            addView(list, ViewGroup.LayoutParams(-1, -2))
+            divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            dividerHeight = dp(6)
+            this.adapter = adapter
         }
         lateinit var alphabetRail: FlowingAlphabetScroller
         var alphabetRailActive = false
@@ -551,23 +563,15 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
         alphabetRail = FlowingAlphabetScroller(
                 context = this@SidebladeService,
                 accentColor = { accentColor() },
-                availableLetters = {
-                    (0 until list.childCount).mapNotNull { index ->
-                        (list.getChildAt(index).tag as? String)?.firstOrNull()?.uppercaseChar()
-                    }.filter { it in 'A'..'Z' }.toSet()
-                },
+                availableLetters = { adapter.letters },
                 onLetterSelected = { letter ->
-                    val child = (0 until list.childCount)
-                        .map { list.getChildAt(it) }
-                        .firstOrNull { row ->
-                            (row.tag as? String)?.firstOrNull()?.uppercaseChar() == letter
-                        }
-                    if (child != null) scroll.smoothScrollTo(0, child.top)
+                    val index = adapter.items.indexOfFirst { it.title.firstOrNull()?.uppercaseChar() == letter }
+                    if (index >= 0) scroll.setSelectionFromTop(index, 0)
                 },
                 onInteractionStart = {
                     alphabetRailActive = true
                     scroll.isVerticalScrollBarEnabled = false
-                    sidebladeRailResetRunnable?.let(scroll::removeCallbacks)
+                    sidebladeRailResetRunnable?.let(mainHandler::removeCallbacks)
                     if (!sidebladeRailAlphabetical) {
                         sidebladeRailAlphabetical = true
                         rebuildDrawerItems(panel)
@@ -575,7 +579,7 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
                 },
                 onInteractionEnd = {
                     alphabetRailActive = false
-                    scheduleSidebladeDefaultOrdering(panel, list, scroll)
+                    scheduleSidebladeDefaultOrdering(panel, adapter, scroll)
                 }
             )
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
@@ -615,39 +619,36 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
             addView(alphabetRail, FrameLayout.LayoutParams(dp(74), -1, Gravity.END))
         }
         panel.addView(listArea, LinearLayout.LayoutParams(-1, 0, 1f))
+        applyGlobalTypeface(panel)
         rebuildDrawerItems(panel)
     }
 
     private fun rebuildDrawerItems(panel: LinearLayout) {
-        val list = findTaggedChild(panel, "sideblade-items") as? LinearLayout ?: return
-        list.removeAllViews()
+        val scroll = findTaggedChild(panel, "sideblade-items") as? ListView ?: return
+        val adapter = scroll.adapter as? DrawerAdapter ?: return
         val folders = loadFolders()
         val folderById = folders.associateBy { it.id }
         val studioStore = FolderStudioStore(prefs)
-        val childKeys = folders.flatMap { folder ->
-            folder.childKeys + studioStore.loadState(folder.id, folder.childKeys).pinnedKeys
-        }.toSet()
+        val members = folders.associate { folder ->
+            folder.id to (folder.childKeys + studioStore.loadState(folder.id, folder.childKeys).pinnedKeys)
+        }
         val query = currentQuery.trim().lowercase(Locale.US)
         val items = if (query.isNotBlank()) {
             folders.map { "folder:${it.id}" } + apps.map { "app:${it.component.flattenToString()}" }
         } else if (folderStack.isNotEmpty()) {
-            val currentFolder = folderById[folderStack.last()]
-            val childItems = currentFolder?.let { folder ->
-                (folder.childKeys + studioStore.loadState(folder.id, folder.childKeys).pinnedKeys).distinct()
-            }.orEmpty()
+            val childItems = members[folderStack.last()].orEmpty().distinct()
             childItems.filter { it.startsWith("folder:") } + childItems.filter { it.startsWith("app:") }
         } else {
             val rootFolderIds = FolderRootVisibilityPolicy.rootFolderIds(
                 folders.map { it.id },
-                folders.map { folder ->
-                    folder.childKeys + studioStore.loadState(folder.id, folder.childKeys).pinnedKeys
-                }
+                members.values.toList()
             ).toSet()
+            val childKeys = members.values.flatten().toSet()
             val rootFolders = folders.filter { it.id in rootFolderIds }
             rootFolders.map { "folder:${it.id}" } +
                 apps.map { "app:${it.component.flattenToString()}" }.filter { it !in childKeys }
         }
-        items.mapNotNull { key ->
+        val rows = items.mapNotNull { key ->
             when {
                 key.startsWith("folder:") -> folderById[key.removePrefix("folder:")]?.let { SidebladeItem.Folder(it) }
                 key.startsWith("app:") -> appIndex[key.removePrefix("app:")]?.let { SidebladeItem.App(it) }
@@ -657,76 +658,121 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
             query.isBlank() || item.title.lowercase(Locale.US).contains(query) || item.subtitle.lowercase(Locale.US).contains(query)
         }.let { visibleItems ->
             if (sidebladeRailAlphabetical) visibleItems.sortedBy { it.title.lowercase(Locale.US) } else visibleItems
-        }.forEach { item -> list.addView(itemRow(item), LinearLayout.LayoutParams(-1, dp(62)).apply { setMargins(0, 0, 0, dp(6)) }) }
-    }
-
-    private fun scheduleSidebladeDefaultOrdering(panel: LinearLayout, list: LinearLayout, scroll: ScrollView) {
-        sidebladeRailResetRunnable?.let(scroll::removeCallbacks)
-        sidebladeRailResetRunnable = Runnable {
-            if (!sidebladeRailAlphabetical) return@Runnable
-            val visibleLabel = (0 until list.childCount)
-                .map { list.getChildAt(it) }
-                .firstOrNull { it.bottom > scroll.scrollY }
-                ?.tag as? String
-            list.animate().alpha(0.35f).setDuration(350L).withEndAction {
-                sidebladeRailAlphabetical = false
-                rebuildDrawerItems(panel)
-                visibleLabel?.let { label ->
-                    val restored = (0 until list.childCount)
-                        .map { list.getChildAt(it) }
-                        .firstOrNull { it.tag == label }
-                    if (restored != null) scroll.scrollTo(0, restored.top)
-                }
-                list.animate().alpha(1f).setDuration(550L).start()
-            }.start()
-        }.also { scroll.postDelayed(it, 3000L) }
-    }
-
-    private fun itemRow(item: SidebladeItem): View = LinearLayout(this).apply {
-        val presentation = presentation()
-        tag = item.title
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(10), dp(6), dp(10), dp(6))
-        background = roundPanel(
-            surfaceColor(if (presentation.simple) 190 else 205, if (presentation.simple) 0.04f else 0.09f),
-            16
-        )
-        if (item is SidebladeItem.App && presentation.showAppIcons) {
-            addView(ImageView(this@SidebladeService).apply { setImageDrawable(item.app.icon) }, LinearLayout.LayoutParams(dp(42), dp(42)))
-        } else if (item is SidebladeItem.Folder) {
-            addView(ImageView(this@SidebladeService).apply { setImageDrawable(folderIconDrawable(item.folder)) }, LinearLayout.LayoutParams(dp(42), dp(42)))
         }
-        val texts = LinearLayout(this@SidebladeService).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
-        texts.addView(TextView(this@SidebladeService).apply {
-            text = item.title
-            setTextColor(Color.rgb(248, 248, 248))
-            textSize = if (presentation.simple) 16.5f else 15f
-            if (presentation.simple) setShadowLayer(1.6f, 0f, 1f, Color.BLACK)
-            maxLines = 1
-        })
-        if (presentation.showAppSubtitles || item is SidebladeItem.Folder) {
-            texts.addView(TextView(this@SidebladeService).apply {
-                text = item.subtitle
+        adapter.replace(rows)
+        scroll.setSelection(0)
+    }
+
+    private fun cancelRailReset() {
+        sidebladeRailResetRunnable?.let(mainHandler::removeCallbacks)
+        sidebladeRailResetRunnable = null
+        sidebladeRailAlphabetical = false
+    }
+
+    private fun scheduleSidebladeDefaultOrdering(panel: LinearLayout, adapter: DrawerAdapter, scroll: ListView) {
+        sidebladeRailResetRunnable?.let(mainHandler::removeCallbacks)
+        sidebladeRailResetRunnable = Runnable {
+            if (!sidebladeRailAlphabetical || drawerPanel !== panel || !scroll.isAttachedToWindow) return@Runnable
+            val anchor = adapter.items.getOrNull(scroll.firstVisiblePosition)
+            val top = scroll.getChildAt(0)?.top ?: 0
+            cancelRailReset()
+            rebuildDrawerItems(panel)
+            val index = adapter.items.indexOfFirst { it.key == anchor?.key }
+            if (index >= 0) scroll.setSelectionFromTop(index, top)
+        }.also { mainHandler.postDelayed(it, 3000L) }
+    }
+
+    private val SidebladeItem.key: String get() = when (this) {
+        is SidebladeItem.App -> "app:${app.component.flattenToString()}"
+        is SidebladeItem.Folder -> "folder:${folder.id}"
+    }
+
+    private inner class DrawerAdapter(val style: SidebladePresentation, val font: Typeface) : BaseAdapter() {
+        var items = emptyList<SidebladeItem>()
+            private set
+        var letters = emptySet<Char>()
+            private set
+
+        fun replace(rows: List<SidebladeItem>) {
+            items = rows
+            letters = rows.mapNotNull { it.title.firstOrNull()?.uppercaseChar() }.filter { it in 'A'..'Z' }.toSet()
+            notifyDataSetChanged()
+        }
+
+        override fun getCount() = items.size
+        override fun getItem(position: Int) = items[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val row = convertView as? DrawerRow ?: DrawerRow(style, font)
+            row.bind(items[position])
+            return row
+        }
+    }
+
+    private inner class DrawerRow(private val presentation: SidebladePresentation, font: Typeface) :
+        LinearLayout(this@SidebladeService) {
+        private val image = ImageView(context)
+        private val label = TextView(context)
+        private val detail = TextView(context)
+        private lateinit var bound: SidebladeItem
+
+        init {
+            layoutParams = AbsListView.LayoutParams(-1, dp(62))
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = roundPanel(surfaceColor(if (presentation.simple) 190 else 205,
+                if (presentation.simple) 0.04f else 0.09f), 16)
+            addView(image, LinearLayout.LayoutParams(dp(42), dp(42)))
+            label.apply {
+                typeface = font
+                setTextColor(Color.rgb(248, 248, 248))
+                textSize = if (presentation.simple) 16.5f else 15f
+                if (presentation.simple) setShadowLayer(1.6f, 0f, 1f, Color.BLACK)
+                maxLines = 1
+            }
+            detail.apply {
+                typeface = font
                 setTextColor(Color.rgb(150, 150, 150))
                 textSize = 12f
                 maxLines = 1
-            })
-        }
-        addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-        setOnClickListener {
-            when (item) {
-                is SidebladeItem.App -> launchApp(item.app)
-                is SidebladeItem.Folder -> {
-                    folderStack.add(item.folder.id)
-                    currentQuery = ""
-                    rebuildDrawer()
+            }
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(10), 0, 0, 0)
+                addView(label)
+                addView(detail)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            setOnClickListener {
+                when (val item = bound) {
+                    is SidebladeItem.App -> launchApp(item.app)
+                    is SidebladeItem.Folder -> {
+                        folderStack.add(item.folder.id)
+                        currentQuery = ""
+                        rebuildDrawer()
+                    }
                 }
             }
+            setOnLongClickListener {
+                when (val item = bound) {
+                    is SidebladeItem.App -> showAppLongPressMenu(item.app, this)
+                    is SidebladeItem.Folder -> showFolderLongPressMenu(item.folder, this)
+                }
+                true
+            }
         }
-        when (item) {
-            is SidebladeItem.App -> setOnLongClickListener { showAppLongPressMenu(item.app, this); true }
-            is SidebladeItem.Folder -> setOnLongClickListener { showFolderLongPressMenu(item.folder, this); true }
+
+        fun bind(item: SidebladeItem) {
+            bound = item
+            label.text = item.title
+            detail.text = item.subtitle
+            detail.visibility = if (presentation.showAppSubtitles || item is SidebladeItem.Folder) VISIBLE else GONE
+            val icon = when (item) {
+                is SidebladeItem.App -> item.app.icon.takeIf { presentation.showAppIcons }
+                is SidebladeItem.Folder -> folderIconDrawable(item.folder)
+            }
+            image.setImageDrawable(icon)
+            image.visibility = if (icon == null) GONE else VISIBLE
         }
     }
 
@@ -1205,7 +1251,16 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
             .onFailure { }
     }
 
+    private val appLoader = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val packageEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_PACKAGE_REMOVED && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+            loadApps()
+        }
+    }
+
     private fun loadApps() {
+        if (appLoader.isShutdown) return
         if (workspaceRepository.isDemoActive()) {
             ++appIconLoadGeneration
             apps.clear()
@@ -1223,78 +1278,65 @@ class SidebladeService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
         }
         val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
         val hiddenApps = (prefs.getStringSet(AppVisibilityPolicy.PREF_HIDDEN_APPS, emptySet()) ?: emptySet()).toSet()
-        val stockApps = packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL).mapNotNull { info ->
-            val activity = info.activityInfo ?: return@mapNotNull null
-            val component = ComponentName(activity.packageName, activity.name)
-            SidebladeApp(
-                label = info.loadLabel(packageManager)?.toString().orEmpty().ifBlank { activity.packageName },
-                packageName = activity.packageName,
-                component = component,
-                icon = info.loadIcon(packageManager),
-                stamp = runCatching { java.io.File(activity.applicationInfo.sourceDir).lastModified() }.getOrDefault(0L)
-            )
-        }.filter { AppVisibilityPolicy.isVisible(it.component.flattenToString(), hiddenApps) }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
-
-        // Keep Sideblade immediately usable while a potentially huge icon-pack appfilter parses.
-        apps.clear()
-        apps.addAll(stockApps)
-        rebuildAppIndex()
-        if (drawerView != null) rebuildDrawer()
-
         val generation = ++appIconLoadGeneration
         val colors = ThemedAppIcons.colors(prefs)
-        if (colors != null) {
-            val size = dp(64)
-            thread(name = "sideblade-themed-icons") {
-                val rendered = stockApps.map { app ->
-                    app.copy(icon = ThemedAppIcons.resolve(resources, app.icon, app.component.flattenToString(),
-                        app.stamp, size, colors))
-                }
-                mainHandler.post {
-                    if (generation != appIconLoadGeneration) return@post
-                    apps.clear()
-                    ThemedAppIcons.colors(prefs)?.takeIf { it != colors }?.let { latest ->
-                        rendered.forEach { ThemedAppIcons.retint(it.icon, latest) }
-                    }
-                    apps.addAll(rendered)
-                    rebuildAppIndex()
-                    if (drawerView != null) rebuildDrawer()
-                }
-            }
-            return
-        }
         val settings = IconForgeSettingsStore(prefs).load().effective()
         val packPackage = settings.selectedIconPackPackage
-            ?.takeIf { settings.renderMode == IconRenderMode.ICON_PACK }
-            ?: return
-        thread(name = "sideblade-icon-pack") {
-            val resolver = IconPackResolver.load(packageManager, packPackage) ?: return@thread
-            val resolvedApps = stockApps.map { app ->
-                val decision = IconResolution.decide(
-                    settings,
-                    app.component.flattenToString(),
-                    packHasEntry = resolver.hasEntryFor(app.component),
-                    packIsElysiumBundled = resolver.packPackageName == packageName
-                )
-                val resolved = when (decision) {
-                    IconResolutionDecision.ICON_PACK -> resolver.resolve(app.component)
-                    IconResolutionDecision.ELYSIUM_FALLBACK -> ElysiumFallbackIconRenderer.render(
-                        resources,
-                        app.icon,
-                        app.label,
-                        app.packageName,
-                        dp(64)
-                    )?.let { BitmapDrawable(resources, it) }
-                    IconResolutionDecision.ICON_FORGE,
-                    IconResolutionDecision.SYSTEM -> null
-                }
-                app.copy(icon = resolved ?: app.icon.constantState?.newDrawable(resources)?.mutate() ?: app.icon)
+            ?.takeIf { colors == null && settings.renderMode == IconRenderMode.ICON_PACK }
+        val size = dp(64)
+        appLoader.execute {
+            if (generation != appIconLoadGeneration) return@execute
+            val stockApps = packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL).mapNotNull { info ->
+                if (generation != appIconLoadGeneration) return@execute
+                val activity = info.activityInfo ?: return@mapNotNull null
+                val component = ComponentName(activity.packageName, activity.name)
+                if (!AppVisibilityPolicy.isVisible(component.flattenToString(), hiddenApps)) return@mapNotNull null
+                runCatching { SidebladeApp(
+                    label = info.loadLabel(packageManager)?.toString().orEmpty().ifBlank { activity.packageName },
+                    packageName = activity.packageName,
+                    component = component,
+                    icon = info.loadIcon(packageManager),
+                    stamp = runCatching { java.io.File(activity.applicationInfo.sourceDir).lastModified() }.getOrDefault(0L)
+                ) }.getOrNull()
+            }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+            val resolver = packPackage?.let { runCatching { IconPackResolver.load(packageManager, it) }.getOrNull() }
+            val rendered = stockApps.map { app ->
+                if (generation != appIconLoadGeneration) return@execute
+                runCatching {
+                    if (colors != null) {
+                        app.copy(icon = ThemedAppIcons.resolve(resources, app.icon, app.component.flattenToString(),
+                            app.stamp, size, colors))
+                    } else if (resolver != null) {
+                        val decision = IconResolution.decide(
+                            settings,
+                            app.component.flattenToString(),
+                            packHasEntry = resolver.hasEntryFor(app.component),
+                            packIsElysiumBundled = resolver.packPackageName == packageName
+                        )
+                        val resolved = when (decision) {
+                            IconResolutionDecision.ICON_PACK -> resolver.resolve(app.component)
+                            IconResolutionDecision.ELYSIUM_FALLBACK -> ElysiumFallbackIconRenderer.render(
+                                resources,
+                                app.icon,
+                                app.label,
+                                app.packageName,
+                                size
+                            )?.let { BitmapDrawable(resources, it) }
+                            IconResolutionDecision.ICON_FORGE,
+                            IconResolutionDecision.SYSTEM -> null
+                        }
+                        app.copy(icon = resolved ?: app.icon.constantState?.newDrawable(resources)?.mutate() ?: app.icon)
+                    } else app
+                }.getOrDefault(app)
             }
             mainHandler.post {
                 if (generation != appIconLoadGeneration) return@post
+                ThemedAppIcons.colors(prefs)?.takeIf { it != colors }?.let { latest ->
+                    rendered.forEach { ThemedAppIcons.retint(it.icon, latest) }
+                }
                 apps.clear()
-                apps.addAll(resolvedApps)
+                apps.addAll(rendered)
                 rebuildAppIndex()
                 if (drawerView != null) rebuildDrawer()
             }

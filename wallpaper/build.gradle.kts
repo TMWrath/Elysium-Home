@@ -9,9 +9,14 @@ android {
         applicationId = "com.tmwrath.tmw"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.2-lava"
+        versionCode = 6
+        versionName = "0.1.4-beta.1"
     }
+    providers.environmentVariable("TMW_DEBUG_KEYSTORE").orNull?.let { path ->
+        signingConfigs.getByName("debug") { storeFile = file(path) }
+    }
+    // The gallery ships full-resolution artwork; preserve its original PNG encoding.
+    buildTypes.getByName("release") { isCrunchPngs = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

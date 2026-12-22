@@ -6,7 +6,8 @@ data class BuiltInWallpaper(
     val tileOptimized: Boolean,
     val lockedDrawableName: String? = null,
     val description: String? = null,
-    val animatedRenderer: String? = null
+    val animatedRenderer: String? = null,
+    val madeWithAi: Boolean = false
 )
 
 data class BuiltInWallpaperSelection(
@@ -53,7 +54,7 @@ object WallpaperGalleryCatalog {
     val animated = listOf(
         BuiltInWallpaper("Beast · Lava", "beast_lava_preview", false,
             description = "Watch closely. A rising or sinking glob may briefly take the shape of the Beast.",
-            animatedRenderer = BeastLava.ID),
+            animatedRenderer = BeastLava.ID, madeWithAi = true),
         BuiltInWallpaper(
             "E.373 — Home On · Lock Off",
             "wallpaper_wrath_e373_on",
@@ -66,7 +67,8 @@ object WallpaperGalleryCatalog {
             drawableName = "wallpaper_eden_aura_preview",
             tileOptimized = false,
             description = "Slow, atmospheric smoke generated live with EdenAura's original deep-blue palette.",
-            animatedRenderer = "eden_aura"
+            animatedRenderer = "eden_aura",
+            madeWithAi = true
         )
     )
 

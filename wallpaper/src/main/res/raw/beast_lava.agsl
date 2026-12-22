@@ -1,4 +1,4 @@
-uniform float2 visit;
+uniform float3 visit;
 uniform float4 wax0;
 uniform float4 wax1;
 uniform float4 wax2;
@@ -36,10 +36,31 @@ float parcel(float2 p,float2 flow,float4 b,float j,float a) {
     // The field changes in this parcel's moving frame, never at screen center.
     if(abs(visit.x-j)<.5 && visit.y>0.0) {
         float span=3.03*r;
-        float2 uv=(delta+flow*(1.0-visit.y))/span+.5;
+        // Flow through the crest too. Bend different heights out of phase,
+        // rather than sliding an undeformed stencil across the surface.
+        float2 z=(delta+flow*.72)/span;
+        float phase=a*12.0+2.4*j;
+        // The wave runs from the leading edge to the heavy trailing end.
+        float travel=clamp(z.y*drift,-.6,.6);
+        float curl=sin(phase+6.1*travel+1.2*z.y);
+        float lift=sin(4.8*z.x-phase*.75+1.8*j);
+        float strain=.14*sin(phase+2.6*travel);
+        float2 uv=float2(z.x*(1.0+strain)+.066*curl+.105*wave*z.y,
+                         z.y*(1.0-strain)+.046*lift-.038*drift*cos(phase+4.0*travel))+.5;
         float mark=(emblem.eval(uv*512.0+16.0).a*255.0-128.0)*(span/1024.0);
         mark-=length(uv-clamp(uv,0.0,1.0))*span;
-        d=mix(d,mark,visit.y);
+        // Leading wax takes shape first and releases first. Let a rounded
+        // bead stretch away from the trailing edge as the drop reforms.
+        float front=clamp(z.y*drift*2.0+.19*curl+.14*lift,-1.0,1.0);
+        float m=visit.y;
+        m+=.85*visit.z*front*m*(1.0-m);
+        float soft=4.0*m*(1.0-m);
+        mark+=r*(.019+.10*soft);
+        float2 tail=q+float2(.26*wave,drift*(1.1+.48*visit.z))*r;
+        float bead=drop(tail,r*(.38+.11*curl),-.14*wave,1.38);
+        float liquid=mergeWax(d,bead,.62*r);
+        d=mix(mix(d,liquid,soft),mark,m);
+        d=mix(d,mergeWax(d,bead,.35*r),soft*soft);
     }
     return d;
 }

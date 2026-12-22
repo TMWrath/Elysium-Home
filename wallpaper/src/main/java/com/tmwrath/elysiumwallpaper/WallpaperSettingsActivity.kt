@@ -112,7 +112,8 @@ class WallpaperSettingsActivity : Activity() {
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(0,0,0,dp(8))
         }
-        header.addView(ImageView(this).apply {
+        if (selected == null) header.addView(menuButton(Section.WALLPAPERS, uiTheme.text), dp(48), dp(48))
+        else header.addView(ImageView(this).apply {
             setImageResource(R.drawable.beast)
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(27), dp(38)))
@@ -204,6 +205,13 @@ class WallpaperSettingsActivity : Activity() {
         },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(8) })
     }
     private fun toast(value: String) = Toast.makeText(this,value,Toast.LENGTH_LONG).show()
+    private fun android.view.View.labelPreview(item: BuiltInWallpaper, label: String) {
+        contentDescription = if (item.madeWithAi) "$label, made with AI" else label
+        if (item.madeWithAi) {
+            foregroundGravity = android.view.Gravity.LEFT or android.view.Gravity.BOTTOM
+            foreground = context.getDrawable(R.drawable.ai_preview_badge)
+        }
+    }
     private fun gridCell(item: BuiltInWallpaper): android.view.View {
         val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val image = when {
@@ -215,7 +223,7 @@ class WallpaperSettingsActivity : Activity() {
             else -> ImageView(this)
         }.apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            contentDescription = item.title
+            labelPreview(item, item.title)
             background = panel()
             clipToOutline = true
             isClickable = true; isFocusable = true
@@ -289,7 +297,7 @@ class WallpaperSettingsActivity : Activity() {
         if(reload) draft = store.values(item).toMutableMap()
         page(item.title)
         draftPreview = WallpaperDraftPreview(this, item) { draft }.apply {
-            contentDescription = "Wallpaper result preview"
+            labelPreview(item, "Wallpaper result preview")
             background = panel(); clipToOutline = true
         }
         val metrics = resources.displayMetrics

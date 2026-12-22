@@ -1,0 +1,4 @@
+<resources><style name="SideMotion">
+    <item name="android:windowEnterAnimation">@android:anim/slide_in_left</item>
+    <item name="android:windowExitAnimation">@anim/side_out</item>
+</style></resources>

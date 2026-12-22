@@ -38,7 +38,7 @@ internal class BeastLava(private val resources: Resources) {
             val unit = minOf(w,h).toFloat()
             motion.advance(t%60f,w*.5f/unit,h*.5f/unit)
             for (i in names.indices) shader.setFloatUniform(names[i],motion.blobs[i])
-            shader.setFloatUniform("visit",motion.chosen.toFloat(),motion.blend)
+            shader.setFloatUniform("visit",motion.chosen.toFloat(),motion.blend,motion.sweep)
             shader.setFloatUniform("seconds",t%60f)
             shader.setFloatUniform("tint",Color.red(color)/255f,Color.green(color)/255f,Color.blue(color)/255f)
             canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),paint)
