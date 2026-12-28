@@ -41,8 +41,8 @@ android {
         applicationId = "com.tmwrath.elysiumhome"
         minSdk = 24
         targetSdk = 35
-        versionCode = 65
-        versionName = "1.0.22-beta.1"
+        versionCode = 66
+        versionName = "1.0.22-beta.2"
     }
 
     buildTypes {
